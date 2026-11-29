@@ -8,6 +8,10 @@ import paretoRaw from './data/pareto_60pct_cap_report.json';
 import winCompRaw from './data/win_component_analysis_report.json';
 import defParetoRaw from './data/defense_pareto_and_cap_split_report.json';
 import statefulRaw from './data/stateful_4down_drives_report.json';
+import h1h4Raw from './data/h1_h4_playoff_cliff_def_moneyball_report.json';
+import h3Raw from './data/h3_hybrid_single_roster_report.json';
+import h5Raw from './data/h5_wr_blindspot_audit_report.json';
+import h2Raw from './data/h2_rb_cannibalization_report.json';
 
 interface SlideSpec {
   id: string;
@@ -27,6 +31,10 @@ const pareto = paretoRaw as typeof paretoRaw;
 const winComp = winCompRaw as typeof winCompRaw;
 const defPareto = defParetoRaw as typeof defParetoRaw;
 const stateful = statefulRaw as typeof statefulRaw;
+const h1h4 = h1h4Raw as typeof h1h4Raw;
+const h3 = h3Raw as typeof h3Raw;
+const h5 = h5Raw as typeof h5Raw;
+const h2 = h2Raw as typeof h2Raw;
 
 function fmtEpa(v: number): string {
   return `${v >= 0 ? '+' : ''}${v.toFixed(3)}`;
@@ -89,7 +97,7 @@ function svgHorizBars(
 
 function svgGroupedCols(
   groups: Array<{ label: string; aLabel: string; aVal: number; bLabel: string; bVal: number }>,
-  opts: { max: number; aName: string; bName: string; aColor: string; bColor: string; suffix?: string }
+  opts: { max: number; aName: string; bName: string; aColor: string; bColor: string; suffix?: string; unsigned?: boolean; decimals?: number }
 ): string {
   const w = 680;
   const h = 300;
@@ -130,12 +138,14 @@ function svgGroupedCols(
     const aH = Math.max(2, (Math.max(0, g.aVal) / opts.max) * plotH);
     const bH = Math.max(2, (Math.max(0, g.bVal) / opts.max) * plotH);
     const suf = opts.suffix ?? '';
+    const dec = opts.decimals ?? 2;
+    const fmtVal = (v: number) => (opts.unsigned ? v.toFixed(dec) : fmtSigned(v, dec)) + suf;
 
     parts.push(`
       <rect x="${ax.toFixed(1)}" y="${(baseY - aH).toFixed(1)}" width="${colW.toFixed(1)}" height="${aH.toFixed(1)}" rx="4" fill="${opts.aColor}" />
-      <text x="${(ax + colW * 0.5).toFixed(1)}" y="${(baseY - aH - 6).toFixed(1)}" text-anchor="middle" fill="#f8fafc" font-family="JetBrains Mono, monospace" font-size="10.5" font-weight="700">${fmtSigned(g.aVal, 2)}${suf}</text>
+      <text x="${(ax + colW * 0.5).toFixed(1)}" y="${(baseY - aH - 6).toFixed(1)}" text-anchor="middle" fill="#f8fafc" font-family="JetBrains Mono, monospace" font-size="10.5" font-weight="700">${fmtVal(g.aVal)}</text>
       <rect x="${bx.toFixed(1)}" y="${(baseY - bH).toFixed(1)}" width="${colW.toFixed(1)}" height="${bH.toFixed(1)}" rx="4" fill="${opts.bColor}" />
-      <text x="${(bx + colW * 0.5).toFixed(1)}" y="${(baseY - bH - 6).toFixed(1)}" text-anchor="middle" fill="#f8fafc" font-family="JetBrains Mono, monospace" font-size="10.5" font-weight="700">${fmtSigned(g.bVal, 2)}${suf}</text>
+      <text x="${(bx + colW * 0.5).toFixed(1)}" y="${(baseY - bH - 6).toFixed(1)}" text-anchor="middle" fill="#f8fafc" font-family="JetBrains Mono, monospace" font-size="10.5" font-weight="700">${fmtVal(g.bVal)}</text>
       <text x="${(gx + gW * 0.5).toFixed(1)}" y="${baseY + 18}" text-anchor="middle" fill="#cbd5e1" font-family="JetBrains Mono, monospace" font-size="11" font-weight="700">${esc(g.label)}</text>
       <text x="${(gx + gW * 0.5).toFixed(1)}" y="${baseY + 33}" text-anchor="middle" fill="#7b95a8" font-family="JetBrains Mono, monospace" font-size="9.5">${esc(g.aLabel)} / ${esc(g.bLabel)}</text>
     `);
@@ -1205,10 +1215,260 @@ const SLIDES: SlideSpec[] = [
     },
   },
 
-  // SLIDE 13: INTERACTIVE 1080P STUDIO & TAKEAWAYS
+  // SLIDE 13: HYPOTHESES #1 & #4 — PLAYOFF-GAUNTLET OL CLIFF & FIXED $110M DEFENSIVE MONEYBALL
+  {
+    id: 'playoff-cliff-def-moneyball',
+    shortTitle: '13. H1+H4 Cliff',
+    kicker: 'HYPOTHESES #1 & #4 · HEAD-TO-HEAD $165M OFFENSE × $110M DEFENSE MATRIX',
+    badge: 'TRENCH BULLY IMMUNE (+3.4% PRESS) · SUPER-DL $110M = #1 DEF',
+    render: () => {
+      const cliff = h1h4.cliffSummary;
+      const defLb = h1h4.defLeaderboard;
+      const shortOff: Record<string, string> = {
+        SHAN12_TRENCH_BULLY: 'Trench ($74OL)',
+        SHAN12_SUPERMAX_60M: 'Shan$60 ($44OL)',
+        SHAN12_SUPERMAX_DUAL: 'Dual$60 ($44OL)',
+        CONV11_SUPERMAX_60M: 'Conv$60 ($44OL)',
+        CONV11_STAR_WR_AIRRAID: 'AirRaid ($32OL)',
+      };
+      const pressGroups = cliff.map((c) => ({
+        label: shortOff[c.offId] || c.offId,
+        aLabel: 'Bal',
+        aVal: c.pressBalancedPct,
+        bLabel: 'SupDL',
+        bVal: c.pressSuperDLPct,
+      }));
+      const defShort: Record<string, string> = {
+        DEF_TRENCH_MONSTER_110M: 'Super-DL $110M ($78DL/$24DB)',
+        DEF_PLAYOFF_ELITE_128M: 'Playoff Control* ($128M)',
+        DEF_EDGE_DB_PASS_110M: 'Edge + DB $110M ($40E/$50DB)',
+        DEF_IDL_BLITZ_LB_110M: 'IDL + Blitz LB $110M',
+        DEF_NO_FLY_ZONE_110M: 'No-Fly-Zone $110M ($62DB)',
+        DEF_TRENCH_TWO_HIGH_110M: 'Super-DL Two-High Only',
+        DEF_BALANCED_110M: 'Balanced $110M ($28E/$44DB)',
+      };
+      const tbCliff = cliff.find((c) => c.offId === 'SHAN12_TRENCH_BULLY')!;
+      const shCliff = cliff.find((c) => c.offId === 'SHAN12_SUPERMAX_60M')!;
+      const arCliff = cliff.find((c) => c.offId === 'CONV11_STAR_WR_AIRRAID')!;
+      const topDef = defLb[0];
+      const balDef = defLb.find((d) => d.defId === 'DEF_BALANCED_110M')!;
+
+      return `
+        <div>
+          <div class="slide-kicker-row">
+            <span class="slide-kicker">HYPOTHESES #1 &amp; #4 · PLAYOFF OL-VS-DL PHASE TRANSITION &amp; FIXED $110M DEFENSIVE MONEYBALL</span>
+            <span class="slide-pill">35 HEAD-TO-HEAD NASH MATCHUPS</span>
+          </div>
+          <h2 class="slide-title">Super-DL $110M Is #1 Defense (-8.8 PA/G vs Balanced) &amp; Exposes Squeezed $44M OLs</h2>
+          <p class="slide-subtitle">Against a $78M EDGE+IDL Moneyball front, <strong>Trench Bully ($74M OL)</strong> holds pressure to ${tbCliff.pressSuperDLPct}% (+${tbCliff.deltaPressSuperDL}%) and leads vs Playoff Elite (+${tbCliff.nashVsPlayoff128.toFixed(3)}), while <strong>Shan-12 $60M QB ($44M OL)</strong> spikes +${shCliff.deltaPressSuperDL}% in pressure (${shCliff.pressSuperDLPct}%) and falls to +${shCliff.nashVsPlayoff128.toFixed(3)}.</p>
+        </div>
+        <div class="slide-body cols-equal-2">
+          <div style="display:flex; flex-direction:column; gap:10px; min-height:0;">
+            <div class="card">
+              <div class="card-title">H1: QB PRESSURE % CLIFF (BALANCED $110M → SUPER-DL $110M)</div>
+              ${svgGroupedCols(pressGroups, {
+                max: 75,
+                aName: 'vs Balanced $110M Def (%)',
+                bName: 'vs Moneyball Super-DL $110M (%)',
+                aColor: '#38bdf8',
+                bColor: '#fb7185',
+                suffix: '%',
+                unsigned: true,
+                decimals: 1,
+              })}
+            </div>
+            <div class="card">
+              <div class="card-title">PLAYOFF-GAUNTLET NASH EPA &amp; SACK CLIFF</div>
+              <table class="deck-table">
+                <thead><tr><th>$165M OFFENSE</th><th>BAL $110M</th><th>SUP-DL $110M</th><th>PLAYOFF $128M</th><th>SACK% (SUP-DL)</th></tr></thead>
+                <tbody>
+                  ${cliff
+                    .map(
+                      (c) => `
+                    <tr class="${c.offId === 'SHAN12_TRENCH_BULLY' ? 'hi' : ''}">
+                      <td>${esc(shortOff[c.offId] || c.offId)}</td>
+                      <td>${fmtSigned(c.nashVsBalanced, 3)}</td>
+                      <td>${fmtSigned(c.nashVsSuperDL110, 3)}</td>
+                      <td>${fmtSigned(c.nashVsPlayoff128, 3)}</td>
+                      <td>${c.sackSuperDLPct.toFixed(1)}%</td>
+                    </tr>`
+                    )
+                    .join('')}
+                </tbody>
+              </table>
+            </div>
+          </div>
+          <div style="display:flex; flex-direction:column; gap:10px; min-height:0;">
+            <div class="card">
+              <div class="card-title">H4: FIXED $110M DEFENSIVE MONEYBALL LEADERBOARD (LOWER = BETTER)</div>
+              <table class="deck-table">
+                <thead><tr><th>DEFENSE ARCHITECTURE</th><th>MEAN NASH</th><th>PA/G</th><th>QG EPA</th><th>PRESS%</th><th>YPC</th></tr></thead>
+                <tbody>
+                  ${defLb
+                    .map(
+                      (d) => `
+                    <tr class="${d.defId === 'DEF_TRENCH_MONSTER_110M' ? 'hi' : ''}">
+                      <td>${esc(defShort[d.defId] || d.defId)}</td>
+                      <td>${fmtSigned(d.meanNashAllowed, 3)}</td>
+                      <td>${d.meanPpgAllowed.toFixed(1)}</td>
+                      <td>${fmtSigned(d.meanQuickGameAllowed, 3)}</td>
+                      <td>${d.meanPressPct.toFixed(1)}%</td>
+                      <td>${d.meanRushYpcAllowed.toFixed(2)}y</td>
+                    </tr>`
+                    )
+                    .join('')}
+                </tbody>
+              </table>
+            </div>
+            <div class="card">
+              <div class="card-title">KEY HEAD-TO-HEAD GM TAKEAWAYS</div>
+              <ul class="insight-list">
+                <li class="emerald"><strong>Super-DL $110M Beats $128M Control:</strong> Concentrating $78M in EDGE+IDL cuts PA/G by <strong>-${(balDef.meanPpgAllowed - topDef.meanPpgAllowed).toFixed(1)}</strong> vs Balanced $110M AND holds Quick Game to <strong>+${topDef.meanQuickGameAllowed.toFixed(3)}</strong> (best in league!).</li>
+                <li class="rose"><strong>Air-Raid Star WR Annihilated:</strong> Against Super-DL, $32M OL suffers ${arCliff.pressSuperDLPct}% Pressure, ${arCliff.sackSuperDLPct}% Sacks, ${arCliff.rushYpcSuperDL}y YPC, and ${fmtSigned(arCliff.nashVsSuperDL110, 3)} Nash EPA.</li>
+                <li class="gold"><strong>Don't Lock Into Two-High Only:</strong> Stripping Man/Blitz/Spy from Super-DL leaks +0.102 EPA (+0.205 → +0.307); keep all 7 fronts active!</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+        <div class="slide-foot">
+          <span>SOURCE: h1_h4_playoff_cliff_def_moneyball_report.json (35 Nash matrices · 10 reps/cell)</span>
+          <span>REGULAR-SEASON FLOOR VS PLAYOFF CEILING: TRENCH BULLY LEADS BY +0.174 EPA VS $128M PLAYOFF ELITE</span>
+        </div>
+      `;
+    },
+  },
+
+  // SLIDE 14: HYPOTHESES #3 (ONE-ROSTER HYBRID), #5 (WR BLIND-SPOT AUDIT) & #2 (RB PARADOX)
+  {
+    id: 'hybrid-wr-rb-audits',
+    shortTitle: '14. H3+H5+H2',
+    kicker: 'HYPOTHESES #3, #5 & #2 · ONE-ROSTER HYBRID, WR BLIND-SPOT AUDIT & RB PARADOX',
+    badge: '1-ROSTER HYBRID = 4.04 PTS/DRV (-63% QB HITS)',
+    render: () => {
+      const h3Res = h3.results;
+      const h3Names: Record<string, string> = {
+        HYBRID_3RD_ONLY_1ROSTER: '1-Roster Hybrid (3rd Only)',
+        HYBRID_3RD_AND_RZ_1ROSTER: '1-Roster Hybrid (3rd+RZ)',
+        PURE_CHIRAL_MDP_1ROSTER: 'Pure Chiral MDP (100%)',
+        PURE_TRENCH_BULLY_1ROSTER: 'Pure Trench Bully (0%)',
+        CONTROL_SHAN12_60M_POCKET: 'Control: Shan12 $60M',
+      };
+      const h3Sorted = [...h3Res].sort((a, b) => b.ptsPerDrive - a.ptsPerDrive);
+      const h3Bars = svgHorizBars(
+        h3Sorted.map((r) => ({
+          label: h3Names[r.id] || r.id,
+          value: r.ptsPerDrive,
+          color:
+            r.id === 'HYBRID_3RD_ONLY_1ROSTER'
+              ? '#10b981'
+              : r.id === 'HYBRID_3RD_AND_RZ_1ROSTER'
+              ? '#38bdf8'
+              : r.id === 'PURE_CHIRAL_MDP_1ROSTER'
+              ? '#a78bfa'
+              : r.id === 'PURE_TRENCH_BULLY_1ROSTER'
+              ? '#fbbf24'
+              : '#fb7185',
+          display: `${r.ptsPerDrive.toFixed(2)} Pts/Drv (${r.chiralSnapSharePct}% 2QB)`,
+        })),
+        { max: 4.5, width: 640, height: 195, padL: 195, padR: 165 }
+      );
+
+      const s0 = h5.scaleReports.find((s) => s.alphaWrDbPhysicsScale === 0)!;
+      const s1 = h5.scaleReports.find((s) => s.alphaWrDbPhysicsScale === 1)!;
+      const s15 = h5.scaleReports.find((s) => s.alphaWrDbPhysicsScale === 1.5)!;
+      const h3Best = h3Res.find((r) => r.id === 'HYBRID_3RD_ONLY_1ROSTER')!;
+      const h3Chiral = h3Res.find((r) => r.id === 'PURE_CHIRAL_MDP_1ROSTER')!;
+      const h2Mob = h2.summary.rbDeltaWithMobileQb;
+      const h2Poc = h2.summary.rbDeltaWithPocketQb;
+
+      return `
+        <div>
+          <div class="slide-kicker-row">
+            <span class="slide-kicker">HYPOTHESES #3, #5 &amp; #2 · SINGLE-ROSTER HYBRID, WR/DB BLIND-SPOT &amp; RB PARADOX</span>
+            <span class="slide-pill">ONE IDENTICAL $165M ROSTER ($13M+$9M QBs / $74M OL)</span>
+          </div>
+          <h2 class="slide-title">1-Roster Hybrid Hits ${h3Best.ptsPerDrive.toFixed(2)} Pts/Drv (-63% QB Hits); OL Beats WR Even at 1.0× Alpha-WR Physics</h2>
+          <p class="slide-subtitle">Deploying Chiral 2-QB Live-MDP on just ${h3Best.chiralSnapSharePct}% of snaps (3rd/4th &amp; &ge;4) using one single $165M roster achieves ${h3Best.thirdDownConvPct}% 3rd-down conversion and slashes QB hits from ${h3Chiral.totalQbHits17G.toFixed(0)} → ${h3Best.totalQbHits17G.toFixed(0)}. Fixing our WR/DB contested-catch blind spot lifts WR at 1.0× without flipping OL dominance.</p>
+        </div>
+        <div class="slide-body cols-equal-2">
+          <div style="display:flex; flex-direction:column; gap:10px; min-height:0;">
+            <div class="card">
+              <div class="card-title">H3: SINGLE-ROSTER ($165M) 180-DRIVE EFFICIENCY</div>
+              ${h3Bars}
+            </div>
+            <div class="card">
+              <div class="card-title">ONE-ROSTER SCORECARD (SAME 53-MAN CAP: $22Q/$74OL/$33WR/$26TE/$10RB)</div>
+              <table class="deck-table">
+                <thead><tr><th>COORDINATOR</th><th>2QB%</th><th>PTS/DRV</th><th>3RD%</th><th>TO%</th><th>QB HITS/17G</th></tr></thead>
+                <tbody>
+                  ${h3Sorted
+                    .map(
+                      (r) => `
+                    <tr class="${r.id.startsWith('HYBRID') ? 'hi' : ''}">
+                      <td>${esc(h3Names[r.id] || r.id)}</td>
+                      <td>${r.chiralSnapSharePct}%</td>
+                      <td>${r.ptsPerDrive.toFixed(2)}</td>
+                      <td>${r.thirdDownConvPct}%</td>
+                      <td>${r.turnoverPct}%</td>
+                      <td>${r.totalQbHits17G.toFixed(0)}</td>
+                    </tr>`
+                    )
+                    .join('')}
+                </tbody>
+              </table>
+            </div>
+          </div>
+          <div style="display:flex; flex-direction:column; gap:10px; min-height:0;">
+            <div class="card">
+              <div class="card-title">H5: WR/DB BLIND-SPOT SENSITIVITY (CONTESTED CATCH + PRESS RELEASE)</div>
+              <table class="deck-table">
+                <thead><tr><th>ALPHA-WR SCALE</th><th>WR (+$28M)</th><th>DB (+$36M)</th><th>+$12M OL vs WR</th><th>TRENCH vs AIR-RAID</th></tr></thead>
+                <tbody>
+                  <tr>
+                    <td>0.0× (Baseline)</td>
+                    <td>+${s0.wrLeverageShan12.deltaWins17}W (${s0.wrLeverageShan12.winsPer10M}/10M)</td>
+                    <td>${fmtSigned(s0.dbLeverageVsAvgOff.deltaDefWins17, 2)}W</td>
+                    <td style="color:#10b981;">+${s0.fixed165mCapShowdown.plus12mOlFromWrDeltaEpa.toFixed(3)} vs +${s0.fixed165mCapShowdown.plus12mWrFromOlDeltaEpa.toFixed(3)}</td>
+                    <td>${s0.fixed165mCapShowdown.trenchBullyWins17}W vs ${s0.fixed165mCapShowdown.airRaidStarWrWins17}W</td>
+                  </tr>
+                  <tr class="hi">
+                    <td>1.0× (Realistic)</td>
+                    <td>+${s1.wrLeverageShan12.deltaWins17}W (${s1.wrLeverageShan12.winsPer10M}/10M)</td>
+                    <td>${fmtSigned(s1.dbLeverageVsAvgOff.deltaDefWins17, 2)}W</td>
+                    <td style="color:#10b981;">+${s1.fixed165mCapShowdown.plus12mOlFromWrDeltaEpa.toFixed(3)} vs +${s1.fixed165mCapShowdown.plus12mWrFromOlDeltaEpa.toFixed(3)}</td>
+                    <td>${s1.fixed165mCapShowdown.trenchBullyWins17}W vs ${s1.fixed165mCapShowdown.airRaidStarWrWins17}W</td>
+                  </tr>
+                  <tr>
+                    <td>1.5× (Tipping Pt)</td>
+                    <td>+${s15.wrLeverageShan12.deltaWins17}W (+${s15.wrLeverageShan12.deltaYac}y YAC)</td>
+                    <td>+${s15.dbLeverageVsAvgOff.deltaDefWins17}W (-2.3 PA)</td>
+                    <td style="color:#fbbf24;">${fmtSigned(s15.fixed165mCapShowdown.plus12mOlFromWrDeltaEpa, 3)} vs ${fmtSigned(s15.fixed165mCapShowdown.plus12mWrFromOlDeltaEpa, 3)}</td>
+                    <td>${s15.fixed165mCapShowdown.trenchBullyWins17}W vs ${s15.fixed165mCapShowdown.airRaidStarWrWins17}W</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="card">
+              <div class="card-title">H5 &amp; H2 DIAGNOSTIC VERDICTS</div>
+              <ul class="insight-list">
+                <li class="emerald"><strong>H5 Verdict (Partial Blind Spot, Law Holds at 1.0×):</strong> Baseline engine omitted WR/DB contested-catch &amp; press-release terms. Adding realistic 1.0× physics lifts WR to +0.83W (+3.9% Man Comp), yet +$12M OL still beats +$12M WR 8×! Breakeven requires 1.5× (+7.5% Man Comp, +1.05y YAC).</li>
+                <li class="gold"><strong>H2 RB Paradox Resolved (22 Reps/Cell):</strong> Prior -0.88W main effect was small-sample noise. At 22 reps, Elite RB (+$8M) adds <strong>+${h2Poc.deltaRushYpc}y YPC</strong> with Pocket QB and cuts Mobile QB blitz sacks by <strong>${h2Mob.deltaBlitzSackPct}%</strong> (+${h2Mob.deltaNashEpa.toFixed(3)} Nash EPA).</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+        <div class="slide-foot">
+          <span>SOURCES: h3_hybrid_single_roster_report.json · h5_wr_blindspot_audit_report.json · h2_rb_cannibalization_report.json</span>
+          <span>3RD-DOWN SURGICAL 2-QB PACKAGE PARETO-DOMINATES BOTH PURE SCHEMES ON ONE $165M ROSTER</span>
+        </div>
+      `;
+    },
+  },
+
+  // SLIDE 15: INTERACTIVE 1080P STUDIO & TAKEAWAYS
   {
     id: 'studio-takeaways',
-    shortTitle: '13. Studio',
+    shortTitle: '15. Studio',
     kicker: 'ACTIONABLE PLAYBOOK & 1080P DESIGN WORKBENCH',
     badge: 'LIVE CAP METER + 1-CLICK 13-FRONT BENCHMARK',
     render: () => `

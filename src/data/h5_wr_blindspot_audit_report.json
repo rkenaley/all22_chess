@@ -1,0 +1,158 @@
+{
+  "generatedAt": "2026-11-29T23:14:51.837Z",
+  "repsPerCell": 12,
+  "scalesTested": [
+    0,
+    1,
+    1.5
+  ],
+  "scaleReports": [
+    {
+      "alphaWrDbPhysicsScale": 0,
+      "calibrationNeutralCheck": {
+        "meanEpa": 0.2101,
+        "compPct": 70.85,
+        "manCompPct": 63.06,
+        "intPct": 3.5,
+        "sackPct": 2,
+        "meanYac": 4.83,
+        "meanSepAtThrow": 4.08,
+        "impliedPpg": 35.45,
+        "impliedWins17": 12.85
+      },
+      "wrLeverageShan12": {
+        "deltaEpa": 0.0369,
+        "deltaWins17": 0.53,
+        "winsPer10M": 0.19,
+        "deltaCompPct": 4.08,
+        "deltaManCompPct": -1.82,
+        "deltaYac": 0.01,
+        "deltaSepYds": -0.09
+      },
+      "wrLeverageConv11Pass": {
+        "deltaEpa": 0.1933,
+        "deltaWins17": 3.41,
+        "winsPer10M": 1.22,
+        "deltaCompPct": 3.87,
+        "deltaManCompPct": 4.26,
+        "deltaYac": 0.61
+      },
+      "dbLeverageVsAvgOff": {
+        "deltaEpaAllowed": 0.0224,
+        "deltaPaG": 1.44,
+        "deltaDefWins17": -0.38,
+        "winsPer10M": -0.11,
+        "deltaCompAllowedPct": 3.5,
+        "deltaManCompAllowedPct": 0.95
+      },
+      "fixed165mCapShowdown": {
+        "balancedBaseEpa": 0.1309,
+        "plus12mOlFromWrDeltaEpa": 0.0709,
+        "plus12mWrFromOlDeltaEpa": 0.0353,
+        "olStillBeatsWr": true,
+        "trenchBullyEpa": 0.1956,
+        "airRaidStarWrEpa": 0.084,
+        "trenchBullyWins17": 12.65,
+        "airRaidStarWrWins17": 10.65
+      }
+    },
+    {
+      "alphaWrDbPhysicsScale": 1,
+      "calibrationNeutralCheck": {
+        "meanEpa": 0.1538,
+        "compPct": 66.47,
+        "manCompPct": 57.02,
+        "intPct": 3.79,
+        "sackPct": 2.56,
+        "meanYac": 4.74,
+        "meanSepAtThrow": 4.14,
+        "impliedPpg": 31.85,
+        "impliedWins17": 12
+      },
+      "wrLeverageShan12": {
+        "deltaEpa": 0.051,
+        "deltaWins17": 0.83,
+        "winsPer10M": 0.3,
+        "deltaCompPct": -0.1,
+        "deltaManCompPct": 3.94,
+        "deltaYac": -0.04,
+        "deltaSepYds": 0.1
+      },
+      "wrLeverageConv11Pass": {
+        "deltaEpa": 0.0134,
+        "deltaWins17": 0.31,
+        "winsPer10M": 0.11,
+        "deltaCompPct": 1.18,
+        "deltaManCompPct": -2.46,
+        "deltaYac": 0.24
+      },
+      "dbLeverageVsAvgOff": {
+        "deltaEpaAllowed": 0.0633,
+        "deltaPaG": 4.05,
+        "deltaDefWins17": -0.96,
+        "winsPer10M": -0.27,
+        "deltaCompAllowedPct": -1.43,
+        "deltaManCompAllowedPct": 1.1
+      },
+      "fixed165mCapShowdown": {
+        "balancedBaseEpa": 0.1235,
+        "plus12mOlFromWrDeltaEpa": 0.0601,
+        "plus12mWrFromOlDeltaEpa": 0.0074,
+        "olStillBeatsWr": true,
+        "trenchBullyEpa": 0.1539,
+        "airRaidStarWrEpa": 0.0457,
+        "trenchBullyWins17": 12,
+        "airRaidStarWrWins17": 9.75
+      }
+    },
+    {
+      "alphaWrDbPhysicsScale": 1.5,
+      "calibrationNeutralCheck": {
+        "meanEpa": 0.2067,
+        "compPct": 68.96,
+        "manCompPct": 64.55,
+        "intPct": 2.99,
+        "sackPct": 3.46,
+        "meanYac": 5.09,
+        "meanSepAtThrow": 4.19,
+        "impliedPpg": 35.23,
+        "impliedWins17": 12.8
+      },
+      "wrLeverageShan12": {
+        "deltaEpa": 0.1096,
+        "deltaWins17": 1.5,
+        "winsPer10M": 0.54,
+        "deltaCompPct": 4.11,
+        "deltaManCompPct": 7.52,
+        "deltaYac": 1.05,
+        "deltaSepYds": 0.05
+      },
+      "wrLeverageConv11Pass": {
+        "deltaEpa": -0.0526,
+        "deltaWins17": -0.88,
+        "winsPer10M": -0.31,
+        "deltaCompPct": -2.86,
+        "deltaManCompPct": -4.89,
+        "deltaYac": 0.31
+      },
+      "dbLeverageVsAvgOff": {
+        "deltaEpaAllowed": -0.0355,
+        "deltaPaG": -2.27,
+        "deltaDefWins17": 0.56,
+        "winsPer10M": 0.16,
+        "deltaCompAllowedPct": -6.12,
+        "deltaManCompAllowedPct": -1.88
+      },
+      "fixed165mCapShowdown": {
+        "balancedBaseEpa": 0.133,
+        "plus12mOlFromWrDeltaEpa": -0.0576,
+        "plus12mWrFromOlDeltaEpa": -0.0147,
+        "olStillBeatsWr": false,
+        "trenchBullyEpa": 0.1908,
+        "airRaidStarWrEpa": 0.223,
+        "trenchBullyWins17": 12.58,
+        "airRaidStarWrWins17": 13.02
+      }
+    }
+  ]
+}

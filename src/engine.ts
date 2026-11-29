@@ -148,6 +148,12 @@ export interface SimFieldContext {
   instantYacResolution?: boolean; // Optional escape hatch to force legacy instant-YAC formula instead of live physics YAC
   defensiveMemory?: DefensiveMemoryContext;
   offenseActionFamily?: FakeActionFamily;
+  /**
+   * Strictly opt-in (default 0 = zero change to calibrated baseline engine) sensitivity hook
+   * for auditing WR-vs-DB press-release lag, tight-window contested-catch/PBU skill differential,
+   * and elusive WR open-field YAC tackle breaking.
+   */
+  alphaWrDbPhysicsScale?: number;
 }
 
 export interface SimRunOptions {
@@ -2770,8 +2776,21 @@ export class All22KinematicEngine {
             // Man-to-man coverage: press jam at LOS vs smooth off-man backpedal into phase-turn hip carry
             const leverageOffset = rec.x > 0 ? -0.22 : 0.22;
             const initialCushion = def.startY - rec.startY;
+            const wrDbScale = fieldContext?.alphaWrDbPhysicsScale ?? 0;
+            const wrDbRelDiff =
+              wrDbScale > 0
+                ? (rec.ratings.finesse * 0.65 + rec.ratings.accel * 0.35 -
+                    (def.ratings.finesse * 0.60 + def.ratings.awareness * 0.40)) /
+                  10
+                : 0;
+            // Opt-in press-release & route-break separation lag (centered at 0 when WR == CB)
+            const breakLagMag = Math.max(0.04, 0.12 + wrDbRelDiff * 0.24 * wrDbScale);
             const breakLagX =
-              Math.abs(rec.vx) > 3.2 && rec.y > 2.0 ? -Math.sign(rec.vx) * 0.12 : 0;
+              Math.abs(rec.vx) > 3.2 && rec.y > 2.0 ? -Math.sign(rec.vx) * breakLagMag : 0;
+            const pressStemLagY =
+              wrDbScale > 0 && timeSec >= 0.25 && timeSec <= 1.25 && rec.y > 0.8
+                ? -Math.max(-0.35, Math.min(0.65, wrDbRelDiff * 0.28 * wrDbScale))
+                : 0;
 
             const isLateralBreak = Math.abs(rec.vx) > 2.2 && Math.abs(rec.vx) > Math.max(1.2, rec.vy * 1.10);
             if (initialCushion <= 1.65 && timeSec < 0.25) {
@@ -2794,8 +2813,8 @@ export class All22KinematicEngine {
               goalX = rec.x + rec.vx * 0.24 + leverageOffset + breakLagX;
               goalY =
                 rec.vy >= 1.8 && !isLateralBreak
-                  ? Math.max(def.y + 0.15, rec.y + rec.vy * 0.34 + 0.65)
-                  : rec.y + Math.max(0, rec.vy) * 0.15 + 0.25;
+                  ? Math.max(def.y + 0.15, rec.y + rec.vy * 0.34 + 0.65 + pressStemLagY)
+                  : rec.y + Math.max(0, rec.vy) * 0.15 + 0.25 + pressStemLagY * 0.5;
             }
           }
         } else {
@@ -3693,9 +3712,27 @@ export class All22KinematicEngine {
         const depthSkillWeight = airDepth >= 10.0 ? 1.25 : airDepth >= 5.0 ? 1.0 : 0.75;
         const qbSkillMod =
           (throwerSkill - 88) * 0.0038 * tightWindowWeight * depthSkillWeight + nonQbPenalty;
+        const wrDbScale = fieldContext?.alphaWrDbPhysicsScale ?? 0;
+        const wrContestedSkill =
+          targetRec.ratings.finesse * 0.72 + targetRec.ratings.power * 0.18 + targetRec.ratings.awareness * 0.10;
+        const dbPbuSkill = nearestDef
+          ? nearestDef.ratings.finesse * 0.58 + nearestDef.ratings.awareness * 0.42
+          : 85;
+        // Centered at zero for equal WR/DB (~88 vs 88) so league completion rate stays calibrated while rewarding elite alpha WR / shutdown CB
+        const wrDbContestMod =
+          wrDbScale > 0
+            ? Math.max(
+                -0.14,
+                Math.min(
+                  0.14,
+                  (wrContestedSkill - dbPbuSkill) * 0.0048 * tightWindowWeight * wrDbScale
+                )
+              )
+            : 0;
+        const compCap = wrDbScale > 0 ? (isManPrimary ? 0.82 : 0.85) : isManPrimary ? 0.80 : 0.83;
         const compProb = Math.max(
           0.10,
-          Math.min(isManPrimary ? 0.80 : 0.83, rawProb * pressurePenalty + qbSkillMod)
+          Math.min(compCap, rawProb * pressurePenalty + qbSkillMod + wrDbContestMod)
         );
 
         const roll = noiseAmp > 0 ? Math.random() : 0.48;
@@ -4219,9 +4256,19 @@ export class All22KinematicEngine {
         const deepBackfield = ballCarrier.y <= -0.35;
         const atLos = ballCarrier.y > -0.35 && ballCarrier.y <= 0.45;
 
+        const wrElusiveBtkBonus =
+          isPostCatchCarrier && isWrTypeCarrier && (fieldContext?.alphaWrDbPhysicsScale ?? 0) > 0
+            ? Math.max(
+                -0.04,
+                Math.min(
+                  0.14,
+                  (ballCarrier.ratings.finesse - 88) * 0.014 * (fieldContext?.alphaWrDbPhysicsScale ?? 0)
+                )
+              )
+            : 0;
         const baseBtkProb = isPostCatchCarrier
           ? isWrTypeCarrier
-            ? 0.09
+            ? Math.max(0.04, 0.09 + wrElusiveBtkBonus)
             : 0.16
           : deepBackfield
           ? 0.12

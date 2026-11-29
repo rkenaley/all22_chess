@@ -32,7 +32,11 @@
     "analyze:pareto60": "npx tsx src/analyze_pareto_60pct_cap.ts",
     "analyze:components": "npx tsx src/analyze_win_components_5groups.ts",
     "analyze:defpareto": "npx tsx src/analyze_defense_pareto_and_cap_split.ts",
-    "analyze:stateful": "npx tsx src/analyze_stateful_4down_drives.ts"
+    "analyze:stateful": "npx tsx src/analyze_stateful_4down_drives.ts",
+    "analyze:h1h4": "npx tsx src/analyze_h1_h4_playoff_cliff_and_def_moneyball.ts",
+    "analyze:h3": "npx tsx src/analyze_h3_hybrid_single_roster.ts",
+    "analyze:h5": "npx tsx src/analyze_h5_wr_blindspot_audit.ts",
+    "analyze:h2": "npx tsx src/analyze_h2_rb_cannibalization.ts"
   },
   "devDependencies": {
     "@types/node": "^26.6.5",

@@ -1,0 +1,96 @@
+{
+  "generatedAt": "2026-11-29T23:11:11.421Z",
+  "repsPerCell": 22,
+  "cells": [
+    {
+      "qbKey": "MID_MOBILE_20M",
+      "rbKey": "BUDGET_RB_6M",
+      "fixedMixMeanEpa": 0.1133,
+      "nashEpa": 0.5031,
+      "rushEpa": 0.1836,
+      "rushYpc": 6.02,
+      "passEpa": 0.0711,
+      "sackPct": 7.88,
+      "blitzSackPct": 31.82,
+      "passCompYac": 4.32,
+      "meshEpa": 0.1865,
+      "meshRead3RatePct": 0,
+      "meshScrambleRatePct": 0,
+      "nashRunSharePct": 89.5,
+      "nashMeshSharePct": 8.1
+    },
+    {
+      "qbKey": "MID_MOBILE_20M",
+      "rbKey": "ELITE_RB_14M",
+      "fixedMixMeanEpa": 0.0847,
+      "nashEpa": 0.5514,
+      "rushEpa": 0.2063,
+      "rushYpc": 6.19,
+      "passEpa": 0.0117,
+      "sackPct": 6.82,
+      "blitzSackPct": 25.45,
+      "passCompYac": 4.15,
+      "meshEpa": 0.173,
+      "meshRead3RatePct": 0,
+      "meshScrambleRatePct": 0,
+      "nashRunSharePct": 98.8,
+      "nashMeshSharePct": 0
+    },
+    {
+      "qbKey": "ELITE_POCKET_60M",
+      "rbKey": "BUDGET_RB_6M",
+      "fixedMixMeanEpa": 0.213,
+      "nashEpa": 0.5073,
+      "rushEpa": 0.1632,
+      "rushYpc": 5.9,
+      "passEpa": 0.2429,
+      "sackPct": 3.94,
+      "blitzSackPct": 19.09,
+      "passCompYac": 5.89,
+      "meshEpa": 0.3699,
+      "meshRead3RatePct": 0,
+      "meshScrambleRatePct": 0,
+      "nashRunSharePct": 99.8,
+      "nashMeshSharePct": 0.1
+    },
+    {
+      "qbKey": "ELITE_POCKET_60M",
+      "rbKey": "ELITE_RB_14M",
+      "fixedMixMeanEpa": 0.2214,
+      "nashEpa": 0.5,
+      "rushEpa": 0.2278,
+      "rushYpc": 6.45,
+      "passEpa": 0.2176,
+      "sackPct": 5,
+      "blitzSackPct": 20.91,
+      "passCompYac": 5.28,
+      "meshEpa": 0.2491,
+      "meshRead3RatePct": 0,
+      "meshScrambleRatePct": 0,
+      "nashRunSharePct": 99.8,
+      "nashMeshSharePct": 0
+    }
+  ],
+  "summary": {
+    "rbDeltaWithMobileQb": {
+      "deltaFixedEpa": -0.0286,
+      "deltaNashEpa": 0.0483,
+      "deltaRushYpc": 0.17,
+      "deltaPassEpa": -0.0594,
+      "deltaMeshEpa": -0.0135,
+      "deltaMeshRead3Pct": 0,
+      "deltaBlitzSackPct": -6.37,
+      "deltaNashRunSharePct": 9.3
+    },
+    "rbDeltaWithPocketQb": {
+      "deltaFixedEpa": 0.0084,
+      "deltaNashEpa": -0.0073,
+      "deltaRushYpc": 0.55,
+      "deltaPassEpa": -0.0253,
+      "deltaBlitzSackPct": 1.82,
+      "deltaNashRunSharePct": 0
+    },
+    "interactionQbByRbFixedEpa": 0.037,
+    "interactionQbByRbNashEpa": -0.0556
+  }
+}
