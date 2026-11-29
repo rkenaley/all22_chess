@@ -139,12 +139,277 @@ export interface DefResponsibilityOption {
 }
 
 export interface SimFieldContext {
-  yardLineToGoal?: number;        // Yards from LOS to opponent goal line (e.g. 4 on Goal Line, 65 open field)
+  down?: 1 | 2 | 3 | 4;           // Current down (default: 1)
+  distance?: number;              // Yards to first down (default: 10)
+  yardLineToGoal?: number;        // Yards from LOS to opponent goal line (e.g. 4 on Goal Line, 75 at own 25)
   sidelineObjective?: 'NORMAL' | 'STOP_CLOCK_OOB' | 'STAY_INBOUNDS';
   extendedMaxTicks?: number;      // Optional tick cap override for multi-phase downfield plays
   cappedYacSweep?: boolean;       // Symmetric capped open-field YAC cap for sweeps/runs in NO_FC mode
+  instantYacResolution?: boolean; // Optional escape hatch to force legacy instant-YAC formula instead of live physics YAC
   defensiveMemory?: DefensiveMemoryContext;
   offenseActionFamily?: FakeActionFamily;
+}
+
+export interface SimRunOptions {
+  recordHistory?: boolean;        // Default true; false records only pre-snap & terminal snapshots for fast Monte Carlo
+  stopOnTermination?: boolean;    // Default false when recordHistory=true (preserves post-whistle decel), true when recordHistory=false
+  postWhistleTicks?: number;      // Optional short deceleration tail after termination when stopOnTermination=true
+}
+
+export interface PlayFastOutcome {
+  ticks: number;
+  timeSec: number;
+  down: 1 | 2 | 3 | 4;
+  distance: number;
+  yardLineToGoal: number;
+  yards: number;
+  airYards: number | null;
+  yacYards: number | null;
+  epBefore: number;
+  epAfter: number;
+  epa: number;
+  isSuccessfulPlay: boolean;      // Official NFL down-distance success (40%/60%/100% + TD/1st down)
+  isEpaSuccess: boolean;          // EPA > 0
+  isFirstDown: boolean;
+  terminationReason: PlayTickSnapshot['terminationReason'];
+  completed: boolean;
+  intercepted: boolean;
+  sack: boolean;
+  scrambled: boolean;
+  touchdown: boolean;
+  pressured: boolean;
+  timeToThrowSec: number | null;
+  timeToPressureSec: number | null;
+  ballFlightDurationSec: number | null;
+  minPocketIntegrity: number;
+  separationAtThrowYds: number | null;
+  separationAtArrivalYds: number | null;
+  preSnapCushionYds: number | null;
+  rushYardsToFirstContact: number | null;
+  olEngagedRate: number;
+  exoticEvent: PlayTickSnapshot['exoticEvent'];
+  appliedDefDisguise: string | null;
+}
+
+export interface PlaySuccessEvaluation {
+  down: 1 | 2 | 3 | 4;
+  distance: number;
+  yardLineToGoal: number;
+  epBefore: number;
+  epAfter: number;
+  epa: number;
+  isSuccessfulPlay: boolean;
+  isEpaSuccess: boolean;
+  isFirstDown: boolean;
+  isTouchdown: boolean;
+}
+
+/**
+ * Empirically calibrated nflfastR-aligned Expected Points (EP) surface
+ * continuous across yardLineToGoal (1..99), down (1..4), and distance (1..30).
+ */
+export function computeBase1stAnd10Ep(yardLineToGoal: number): number {
+  const y = Math.max(1, Math.min(99, yardLineToGoal));
+  const knots: Array<[number, number]> = [
+    [1, 6.15],
+    [5, 5.58],
+    [10, 5.05],
+    [20, 4.32],
+    [35, 3.30],
+    [50, 2.36],
+    [65, 1.48],
+    [75, 0.96],
+    [80, 0.70],
+    [90, 0.10],
+    [99, -1.20],
+  ];
+  for (let i = 0; i < knots.length - 1; i++) {
+    const [y0, e0] = knots[i];
+    const [y1, e1] = knots[i + 1];
+    if (y >= y0 && y <= y1) {
+      const t = (y - y0) / (y1 - y0);
+      return e0 + (e1 - e0) * t;
+    }
+  }
+  return 0.96;
+}
+
+export function computeExpectedPoints(
+  down: number,
+  distance: number,
+  yardLineToGoal: number
+): number {
+  const y2g = Math.max(1, Math.min(99, yardLineToGoal));
+  const effDist = Math.max(1, Math.min(distance, y2g));
+  const base10 = computeBase1stAnd10Ep(y2g);
+
+  if (down <= 1) {
+    const distAdj = effDist <= 10 ? (10 - effDist) * 0.035 : -(effDist - 10) * 0.062;
+    return base10 + distAdj;
+  }
+
+  if (down === 2) {
+    const distAdj = effDist <= 10 ? (10 - effDist) * 0.074 : -(effDist - 10) * 0.068;
+    return base10 - 0.50 + distAdj;
+  }
+
+  if (down === 3) {
+    const distAdj =
+      effDist <= 10
+        ? (10 - effDist) * 0.125 + Math.max(0, 4 - effDist) * 0.09
+        : -(effDist - 10) * 0.065;
+    return base10 - 1.36 + distAdj;
+  }
+
+  // 4th down optimal special-teams / go-for-it value
+  const oppPuntY2g = Math.min(80, Math.max(20, 100 - y2g + 42));
+  const epPunt = -computeBase1stAnd10Ep(oppPuntY2g);
+
+  let epFg = -9.0;
+  if (y2g <= 43) {
+    const kickDist = y2g + 17;
+    const pMake =
+      kickDist <= 29
+        ? 0.985
+        : kickDist <= 39
+        ? 0.935
+        : kickDist <= 44
+        ? 0.875
+        : kickDist <= 49
+        ? 0.815
+        : kickDist <= 54
+        ? 0.725
+        : kickDist <= 58
+        ? 0.56
+        : 0.36;
+    const missOppY2g = Math.min(80, Math.max(20, 100 - (y2g + 7)));
+    epFg = pMake * 3.0 - (1 - pMake) * computeBase1stAnd10Ep(missOppY2g);
+  }
+
+  const pConv = Math.max(0.12, Math.min(0.76, 0.74 - (effDist - 1) * 0.082));
+  const convEp =
+    y2g - effDist <= 0 ? 6.95 : computeBase1stAnd10Ep(Math.max(1, y2g - effDist));
+  const failOppY2g = Math.max(1, Math.min(99, 100 - y2g));
+  const epGo = pConv * convEp - (1 - pConv) * computeBase1stAnd10Ep(failOppY2g);
+
+  return Math.max(epPunt, epFg, epGo);
+}
+
+/**
+ * Computes situational EPA and official NFL Scrimmage Success Rate:
+ * - 1st down: gain >= 40% of distance (or 1st down / TD)
+ * - 2nd down: gain >= 60% of distance (or 1st down / TD)
+ * - 3rd / 4th down: gain >= 100% of distance (1st down / TD)
+ * - Turnovers, sacks, and incompletions are never successful plays.
+ */
+export function evaluatePlaySuccess(
+  gain: number,
+  termReason: PlayTickSnapshot['terminationReason'],
+  fieldContext?: SimFieldContext,
+  turnoverSpotYards?: number | null
+): PlaySuccessEvaluation {
+  const down: 1 | 2 | 3 | 4 = fieldContext?.down ?? 1;
+  const yardLineToGoal = Math.max(1, Math.min(99, fieldContext?.yardLineToGoal ?? 75));
+  const distance = Math.max(1, Math.min(fieldContext?.distance ?? 10, yardLineToGoal));
+  const epBefore = computeExpectedPoints(down, distance, yardLineToGoal);
+
+  if (termReason === 'INTERCEPTION' || termReason === 'FUMBLE_LOST') {
+    const spotGain = turnoverSpotYards ?? gain;
+    const spotY2g = yardLineToGoal - spotGain;
+    // End-zone interception -> opponent touchback at own 20 (oppY2g = 80); otherwise opponent takes over at spot
+    const oppY2g =
+      spotY2g <= 0
+        ? 80
+        : Math.max(1, Math.min(99, 100 - spotY2g));
+    const retBonus = termReason === 'INTERCEPTION' ? 0.55 : 0.35; // Avg defensive return value on turnovers
+    const epAfter = -(computeBase1stAnd10Ep(Math.max(1, oppY2g - 5)) + retBonus);
+    const epa = +(epAfter - epBefore).toFixed(2);
+    return {
+      down,
+      distance,
+      yardLineToGoal,
+      epBefore: +epBefore.toFixed(2),
+      epAfter: +epAfter.toFixed(2),
+      epa,
+      isSuccessfulPlay: false,
+      isEpaSuccess: false,
+      isFirstDown: false,
+      isTouchdown: false,
+    };
+  }
+
+  const isTouchdown = termReason === 'TOUCHDOWN' || (gain >= yardLineToGoal && termReason !== 'INCOMPLETE' && termReason !== 'SACK');
+  if (isTouchdown) {
+    const epAfter = 6.95;
+    const epa = +(epAfter - epBefore).toFixed(2);
+    return {
+      down,
+      distance,
+      yardLineToGoal,
+      epBefore: +epBefore.toFixed(2),
+      epAfter: +epAfter.toFixed(2),
+      epa,
+      isSuccessfulPlay: true,
+      isEpaSuccess: epa > 0,
+      isFirstDown: true,
+      isTouchdown: true,
+    };
+  }
+
+  const effGain = termReason === 'INCOMPLETE' ? 0 : gain;
+  const newY2g = yardLineToGoal - effGain;
+  if (newY2g >= 100) {
+    // Safety
+    const epAfter = -(2.0 + computeBase1stAnd10Ep(65));
+    const epa = +(epAfter - epBefore).toFixed(2);
+    return {
+      down,
+      distance,
+      yardLineToGoal,
+      epBefore: +epBefore.toFixed(2),
+      epAfter: +epAfter.toFixed(2),
+      epa,
+      isSuccessfulPlay: false,
+      isEpaSuccess: false,
+      isFirstDown: false,
+      isTouchdown: false,
+    };
+  }
+
+  const isFirstDown = termReason !== 'INCOMPLETE' && termReason !== 'SACK' && effGain >= distance;
+  let epAfter: number;
+  if (isFirstDown) {
+    epAfter = computeExpectedPoints(1, Math.min(10, newY2g), newY2g);
+  } else if (down < 4) {
+    const nextDist = Math.max(1, distance - effGain);
+    epAfter = computeExpectedPoints(down + 1, nextDist, newY2g);
+  } else {
+    // Turnover on downs
+    const oppY2g = Math.max(1, Math.min(99, 100 - newY2g));
+    epAfter = -computeBase1stAnd10Ep(oppY2g);
+  }
+
+  const epa = +(epAfter - epBefore).toFixed(2);
+  const reqGain =
+    down === 1 ? distance * 0.40 : down === 2 ? distance * 0.60 : distance;
+  const isNegativeEvent =
+    termReason === 'INCOMPLETE' ||
+    termReason === 'SACK' ||
+    termReason === 'FUMBLE_RECOVERED';
+  const isSuccessfulPlay = !isNegativeEvent && (isFirstDown || effGain >= reqGain);
+
+  return {
+    down,
+    distance,
+    yardLineToGoal,
+    epBefore: +epBefore.toFixed(2),
+    epAfter: +epAfter.toFixed(2),
+    epa,
+    isSuccessfulPlay,
+    isEpaSuccess: epa > 0,
+    isFirstDown,
+    isTouchdown: false,
+  };
 }
 
 export interface BlockerAssignment {
@@ -249,6 +514,7 @@ export interface BallState {
   isLateral?: boolean;
   forwardPassThrown?: boolean;
   completedPass?: boolean;
+  catchY?: number;
   passerId?: string | null;
   lateralCount?: number;
   throwerSkill?: number;
@@ -262,6 +528,14 @@ export interface PlayTickSnapshot {
   pocketIntegrity: number; // 0..100%
   trenchNetYards: number;
   expectedEpa: number;
+  epBefore?: number;
+  epAfter?: number;
+  isSuccessfulPlay?: boolean; // Official NFL down-distance scrimmage success
+  isEpaSuccess?: boolean;     // expectedEpa > 0
+  isFirstDown?: boolean;
+  down?: 1 | 2 | 3 | 4;
+  distance?: number;
+  yardLineToGoal?: number;
   phase: 'PRE-SNAP' | 'TRENCH_INIT' | 'POCKET_CLIMB' | 'CONCEPT_RESOLUTION' | 'PLAY_ACTION_MESH';
   playOver?: boolean;
   terminationReason?:
@@ -364,15 +638,36 @@ export class All22KinematicEngine {
     return Math.sqrt(-2.0 * Math.log(u1)) * Math.cos(2.0 * Math.PI * u2);
   }
 
+  private cloneAgentsForSnapshot(agents: SimAgent[]): SimAgent[] {
+    const out = new Array<SimAgent>(agents.length);
+    for (let i = 0; i < agents.length; i++) {
+      const a = agents[i];
+      out[i] = {
+        ...a,
+        ratings: { ...a.ratings },
+        assignment: {
+          ...a.assignment,
+          waypoints: a.assignment.waypoints.length > 0 ? a.assignment.waypoints.map((w) => ({ x: w.x, y: w.y })) : [],
+        },
+        defAssignment: a.defAssignment ? { ...a.defAssignment } : undefined,
+      };
+    }
+    return out;
+  }
+
   public simulatePlay(
     initialAgents: SimAgent[],
     stochasticNoise = 0.0,
-    fieldContext?: SimFieldContext
+    fieldContext?: SimFieldContext,
+    runOptions?: SimRunOptions
   ): PlayTickSnapshot[] {
+    const recordHistory = runOptions?.recordHistory ?? true;
+    const stopOnTermination = runOptions?.stopOnTermination ?? !recordHistory;
+    const postWhistleTicks = runOptions?.postWhistleTicks ?? 0;
     const effectiveMaxTicks = fieldContext?.extendedMaxTicks ?? this.maxTicks;
     const maxFieldY = fieldContext?.yardLineToGoal
       ? Math.max(35.0, fieldContext.yardLineToGoal + 5.0)
-      : 35.0;
+      : 65.0;
 
     let readCounter = 1;
     const agents: SimAgent[] = initialAgents.map((a) => {
@@ -536,6 +831,7 @@ export class All22KinematicEngine {
     };
 
     const hardTickCap = effectiveMaxTicks + 40;
+    let postTermCounter = 0;
     for (let tick = 0; tick <= hardTickCap; tick++) {
       const timeSec = +(tick * this.dt).toFixed(2);
       // Honest off-axis directional shotgun snap handling risk (only applies when |startX| > 1.20y)
@@ -570,48 +866,69 @@ export class All22KinematicEngine {
           finalTackledYards = +activeCarrier.y.toFixed(2);
         }
       }
-      const metrics = this.evaluateFrameMetrics(
-        agents,
-        timeSec,
-        playTerminated,
-        termReason,
-        finalTackledYards,
-        ballState,
-        releasePocketIntegrity
-      );
-      if (ballState.state === 'HELD' && !ballState.completedPass) {
-        releasePocketIntegrity = metrics.pocketIntegrity;
+
+      const shouldStopNow =
+        (stopOnTermination && playTerminated && postTermCounter >= postWhistleTicks) ||
+        (tick >= effectiveMaxTicks && (playTerminated || ballState.state !== 'IN_FLIGHT')) ||
+        tick >= hardTickCap;
+
+      const shouldRecordTick = recordHistory || tick === 0 || shouldStopNow;
+
+      if (shouldRecordTick || (ballState.state === 'HELD' && !ballState.completedPass)) {
+        const metrics = this.evaluateFrameMetrics(
+          agents,
+          timeSec,
+          playTerminated,
+          termReason,
+          finalTackledYards,
+          ballState,
+          releasePocketIntegrity,
+          fieldContext
+        );
+        if (ballState.state === 'HELD' && !ballState.completedPass) {
+          releasePocketIntegrity = metrics.pocketIntegrity;
+        }
+
+        if (shouldRecordTick) {
+          history.push({
+            tick,
+            timeSec,
+            agents: this.cloneAgentsForSnapshot(agents),
+            pocketIntegrity: metrics.pocketIntegrity,
+            trenchNetYards: metrics.trenchNetYards,
+            expectedEpa: metrics.expectedEpa,
+            epBefore: metrics.epBefore,
+            epAfter: metrics.epAfter,
+            isSuccessfulPlay: metrics.isSuccessfulPlay,
+            isEpaSuccess: metrics.isEpaSuccess,
+            isFirstDown: metrics.isFirstDown,
+            down: metrics.down,
+            distance: metrics.distance,
+            yardLineToGoal: metrics.yardLineToGoal,
+            playOver: playTerminated,
+            terminationReason: termReason,
+            carrierTackledYards: finalTackledYards,
+            ball: { ...ballState },
+            targetedReceiverId: ballState.targetReceiverId,
+            timeToThrowOrGapSec,
+            completionProbability: lastCompProb,
+            exoticEvent: lastExoticEvent,
+            appliedDefDisguise,
+            phase:
+              tick === 0
+                ? 'PRE-SNAP'
+                : (qbInit?.playAction?.enabled && timeSec < (qbInit.playAction.meshDurationSec ?? 1.25))
+                ? 'PLAY_ACTION_MESH'
+                : timeSec < 0.75
+                ? 'TRENCH_INIT'
+                : timeSec < 1.85
+                ? 'POCKET_CLIMB'
+                : 'CONCEPT_RESOLUTION',
+          });
+        }
       }
 
-      history.push({
-        tick,
-        timeSec,
-        agents: JSON.parse(JSON.stringify(agents)),
-        pocketIntegrity: metrics.pocketIntegrity,
-        trenchNetYards: metrics.trenchNetYards,
-        expectedEpa: metrics.expectedEpa,
-        playOver: playTerminated,
-        terminationReason: termReason,
-        carrierTackledYards: finalTackledYards,
-        ball: { ...ballState },
-        targetedReceiverId: ballState.targetReceiverId,
-        timeToThrowOrGapSec,
-        completionProbability: lastCompProb,
-        exoticEvent: lastExoticEvent,
-        appliedDefDisguise,
-        phase:
-          tick === 0
-            ? 'PRE-SNAP'
-            : (qbInit?.playAction?.enabled && timeSec < (qbInit.playAction.meshDurationSec ?? 1.25))
-            ? 'PLAY_ACTION_MESH'
-            : timeSec < 0.75
-            ? 'TRENCH_INIT'
-            : timeSec < 1.85
-            ? 'POCKET_CLIMB'
-            : 'CONCEPT_RESOLUTION',
-      });
-
-      if (tick >= effectiveMaxTicks && (playTerminated || ballState.state !== 'IN_FLIGHT')) {
+      if (shouldStopNow) {
         break;
       }
 
@@ -640,6 +957,7 @@ export class All22KinematicEngine {
             finalTackledYards = stepResult.tackledYards;
           }
         } else {
+          postTermCounter++;
           // Play terminated early (Sack, Tackle, Complete, or Incomplete): physically decelerate players to halt
           for (const a of agents) {
             a.engagedWithId = null;
@@ -664,6 +982,425 @@ export class All22KinematicEngine {
     }
 
     return history;
+  }
+
+  /**
+   * High-throughput headless play simulation for Monte Carlo sweeps, evolutionary optimization,
+   * and season simulation. Runs the exact same 20 Hz physics without allocating per-tick snapshot history
+   * and exits immediately upon play termination.
+   */
+  public simulatePlayFast(
+    initialAgents: SimAgent[],
+    stochasticNoise = 0.0,
+    fieldContext?: SimFieldContext
+  ): PlayFastOutcome {
+    const effectiveMaxTicks = fieldContext?.extendedMaxTicks ?? this.maxTicks;
+    const maxFieldY = fieldContext?.yardLineToGoal
+      ? Math.max(35.0, fieldContext.yardLineToGoal + 5.0)
+      : 65.0;
+
+    let readCounter = 1;
+    const agents: SimAgent[] = initialAgents.map((a) => {
+      const isRoute = a.side === 'OFF' && (a.assignment.role === 'ROUTE' || a.assignment.role === 'CHIP_RELEASE');
+      const assignedRead = a.readOrder ?? (isRoute ? readCounter++ : undefined);
+      const repBonus = stochasticNoise > 0 ? this.gaussianRandom() * 7.5 * stochasticNoise : 0;
+
+      let initX = a.startX;
+      let initY = a.startY;
+      let initVx = a.vx ?? 0;
+      let initVy = a.vy ?? 0;
+
+      if (a.preSnapMotion?.enabled) {
+        initX = a.preSnapMotion.snapX;
+        initY = a.preSnapMotion.snapY;
+        initVx = a.preSnapMotion.speed * a.preSnapMotion.dirX;
+        initVy = a.preSnapMotion.speed * (a.preSnapMotion.dirY ?? 0);
+      } else if (a.side === 'DEF' && a.defAssignment?.role === 'BRACKET_TOP') {
+        const targetId = a.defAssignment.manTargetId;
+        const explicitTarget = targetId ? initialAgents.find((o) => o.side === 'OFF' && o.id === targetId) : undefined;
+        const autoStar =
+          explicitTarget ??
+          initialAgents
+            .filter((o) => o.side === 'OFF' && ['WR', 'SL', 'TE'].includes(o.pos))
+            .sort((u, v) => v.ratings.finesse + v.ratings.speed - (u.ratings.finesse + u.ratings.speed))[0];
+        if (autoStar) {
+          initX = Math.max(-18.5, Math.min(18.5, autoStar.startX * 0.62));
+          initY = Math.max(10.5, a.startY);
+        }
+      } else if (a.side === 'DEF' && a.defAssignment?.manTargetId) {
+        const assignedTarget = initialAgents.find((o) => o.id === a.defAssignment!.manTargetId);
+        if (assignedTarget?.preSnapMotion?.enabled) {
+          const m = assignedTarget.preSnapMotion;
+          initX = a.startX + (m.snapX - assignedTarget.startX) * 0.65;
+          initY = Math.max(1.8, a.startY);
+          initVx = m.speed * m.dirX * 0.70;
+        } else if (
+          assignedTarget &&
+          a.defAssignment.role === 'MAN_COV' &&
+          Math.abs(a.startX - assignedTarget.startX) > 3.5
+        ) {
+          const insideShade = assignedTarget.startX >= 0 ? -0.65 : 0.65;
+          initX = Math.max(-24.5, Math.min(24.5, assignedTarget.startX + insideShade));
+        }
+      }
+
+      return {
+        ...a,
+        x: initX,
+        y: initY,
+        vx: initVx,
+        vy: initVy,
+        fx: 0,
+        fy: 0,
+        engagedWithId: null,
+        leverageScore: 0,
+        readOrder: assignedRead,
+        facingAngle: a.side === 'OFF' ? Math.PI / 2 : -Math.PI / 2,
+        engagedDuration: 0,
+        shedCooldown: 0,
+        recoveryDelay: 0,
+        tackleContactTicks: 0,
+        stallTicks: 0,
+        isShedding: false,
+        repBonus,
+        chosenLaneOffset: 0,
+        caughtAtTimeSec: undefined,
+        waypointOriginX: undefined,
+        waypointOriginY: undefined,
+        waypointResetTimeSec: undefined,
+        ratings: { ...a.ratings },
+        preSnapMotion: a.preSnapMotion ? { ...a.preSnapMotion } : undefined,
+        playAction: a.playAction ? { ...a.playAction } : undefined,
+        backwardToss: a.backwardToss
+          ? {
+              ...a.backwardToss,
+              postTossWaypoints: a.backwardToss.postTossWaypoints
+                ? a.backwardToss.postTossWaypoints.map((w) => ({ ...w }))
+                : undefined,
+              executed: false,
+            }
+          : undefined,
+        optionPass: a.optionPass ? { ...a.optionPass, decidedRun: false } : undefined,
+        lateralConfig: a.lateralConfig ? { ...a.lateralConfig, executed: false } : undefined,
+        designedScrambleRead: a.designedScrambleRead
+          ? {
+              ...a.designedScrambleRead,
+              scrambleWaypoints: a.designedScrambleRead.scrambleWaypoints.map((w) => ({ ...w })),
+              evaluated: false,
+              voidPlugged: false,
+            }
+          : undefined,
+        fakeAction: a.fakeAction ? { ...a.fakeAction, triggered: false } : undefined,
+        assignment: {
+          ...a.assignment,
+          waypoints: Array.isArray(a.assignment.waypoints)
+            ? a.assignment.waypoints.map((w) => ({ ...w }))
+            : [],
+        },
+        defAssignment: a.defAssignment
+          ? {
+              ...a.defAssignment,
+              probabilityWeights: a.defAssignment.probabilityWeights
+                ? a.defAssignment.probabilityWeights.map((opt) => ({ ...opt }))
+                : undefined,
+            }
+          : undefined,
+      };
+    });
+
+    const appliedDefDisguise = this.applyDefensivePsychologyAndTendencies(
+      agents,
+      stochasticNoise,
+      fieldContext
+    );
+
+    const olPosSet = new Set(['LT', 'LG', 'C', 'RG', 'RT']);
+    const wrPosSet = new Set(['WR', 'WR1', 'WR2', 'SL', 'SLOT']);
+    const dbPosSet = new Set(['CB', 'CB1', 'CB2', 'NCB', 'NI', 'NB', 'FS', 'SS', 'DB']);
+
+    let cushionSum = 0;
+    let cushionN = 0;
+    for (const r of agents) {
+      if (r.side !== 'OFF' || !wrPosSet.has(r.pos.toUpperCase())) continue;
+      if (r.assignment.role !== 'ROUTE' && r.assignment.role !== 'CHIP_RELEASE') continue;
+      let minAlignedD = 99;
+      let minAnyDbD = 99;
+      for (const d of agents) {
+        if (d.side !== 'DEF' || !dbPosSet.has(d.pos.toUpperCase()) || d.y <= r.y) continue;
+        const dist = Math.hypot(d.x - r.x, d.y - r.y);
+        if (dist < minAnyDbD) minAnyDbD = dist;
+        if (Math.abs(d.x - r.x) <= 5.5 && dist < minAlignedD) minAlignedD = dist;
+      }
+      const c = minAlignedD < 99 ? minAlignedD : minAnyDbD;
+      if (c < 99) {
+        cushionSum += c;
+        cushionN++;
+      }
+    }
+    const preSnapCushionYds = cushionN > 0 ? +(cushionSum / cushionN).toFixed(3) : null;
+
+    const snapRecipientInit = agents.find((a) => a.side === 'OFF' && a.isSnapRecipient);
+    const qbInit =
+      snapRecipientInit ??
+      agents.find((a) => a.side === 'OFF' && a.assignment.role === 'QB_DROP') ??
+      agents.find((a) => a.side === 'OFF' && a.pos === 'QB');
+    const rbCarrierInit =
+      snapRecipientInit && snapRecipientInit.assignment.role === 'BALL_CARRIER'
+        ? snapRecipientInit
+        : agents.find((a) => a.side === 'OFF' && a.assignment.role === 'BALL_CARRIER');
+    const isRunInit = Boolean(rbCarrierInit) && !qbInit?.playAction?.enabled;
+
+    let lastExoticEvent: PlayTickSnapshot['exoticEvent'] = null;
+    if (snapRecipientInit && Math.abs(snapRecipientInit.startX) > 0.85) {
+      lastExoticEvent =
+        snapRecipientInit.startX < 0 ? 'DIRECTIONAL_SNAP_LEFT' : 'DIRECTIONAL_SNAP_RIGHT';
+    }
+
+    const ballState: BallState = {
+      x: rbCarrierInit ? rbCarrierInit.x : qbInit ? qbInit.x : 0,
+      y: rbCarrierInit ? rbCarrierInit.y : qbInit ? qbInit.y : -4.5,
+      z: 1.8,
+      state: 'HELD',
+      carrierId: rbCarrierInit ? rbCarrierInit.id : qbInit ? qbInit.id : null,
+      targetReceiverId: null,
+      isLateral: false,
+      forwardPassThrown: false,
+      completedPass: false,
+      passerId: null,
+      lateralCount: 0,
+    };
+
+    let playTerminated = false;
+    let termReason: PlayTickSnapshot['terminationReason'] = null;
+    let finalTackledYards: number | null = null;
+    let releasePocketIntegrity: number | null = null;
+    let minPocketIntegrity = 100;
+    let timeToPressureSec: number | null = null;
+    let timeToThrowSec: number | null = null;
+    let ballFlightDurationSec: number | null = null;
+    let airYards: number | null = null;
+    let separationAtThrowYds: number | null = null;
+    let separationAtArrivalYds: number | null = null;
+    let pressuredAtRelease = false;
+    let scrambled = false;
+    let rushYardsToFirstContact: number | null = null;
+    let olEngagedTicks = 0;
+    let olTotalTicks = 0;
+    let passLaunched = false;
+    let passArrived = false;
+    let finalTick = 0;
+    let finalTimeSec = 0;
+
+    const hardTickCap = effectiveMaxTicks + 40;
+    for (let tick = 0; tick <= hardTickCap; tick++) {
+      const timeSec = +(tick * this.dt).toFixed(2);
+      finalTick = tick;
+      finalTimeSec = timeSec;
+
+      if (
+        tick === 1 &&
+        !playTerminated &&
+        stochasticNoise > 0 &&
+        snapRecipientInit &&
+        Math.abs(snapRecipientInit.startX) > 1.20
+      ) {
+        const offAxisExcess = Math.abs(snapRecipientInit.startX) - 0.85;
+        const steepWideRisk = Math.max(0, offAxisExcess - 3.15) * 0.015;
+        const badSnapProb = Math.min(0.06, Math.max(0, offAxisExcess - 0.35) * 0.0045 + steepWideRisk);
+        if (badSnapProb > 0 && Math.random() < badSnapProb) {
+          const defRec = Math.random() < 0.32;
+          playTerminated = true;
+          termReason = defRec ? 'FUMBLE_LOST' : 'FUMBLE_RECOVERED';
+          finalTackledYards = +(snapRecipientInit.startY - 3.2).toFixed(2);
+          ballState.state = 'DEAD';
+          ballState.carrierId = null;
+        }
+      }
+
+      if (tick >= effectiveMaxTicks && !playTerminated && ballState.state === 'HELD') {
+        const activeCarrier = agents.find(
+          (a) =>
+            a.side === 'OFF' &&
+            (a.id === ballState.carrierId || a.assignment.role === 'BALL_CARRIER')
+        );
+        if (activeCarrier && activeCarrier.assignment.role === 'BALL_CARRIER') {
+          playTerminated = true;
+          termReason = ballState.completedPass ? 'COMPLETE' : 'TACKLED';
+          finalTackledYards = +activeCarrier.y.toFixed(2);
+        }
+      }
+
+      if (ballState.state === 'HELD' && !ballState.completedPass && !isRunInit) {
+        const m = this.evaluateFrameMetrics(
+          agents,
+          timeSec,
+          playTerminated,
+          termReason,
+          finalTackledYards,
+          ballState,
+          releasePocketIntegrity,
+          fieldContext
+        );
+        releasePocketIntegrity = m.pocketIntegrity;
+        if (m.pocketIntegrity < minPocketIntegrity) minPocketIntegrity = m.pocketIntegrity;
+        if (timeToPressureSec === null && timeSec >= 0.65 && (m.pocketIntegrity < 52 || termReason === 'SACK')) {
+          timeToPressureSec = timeSec;
+        }
+      }
+
+      if (timeSec <= 2.4 && !passLaunched) {
+        for (const a of agents) {
+          if (a.side === 'OFF' && olPosSet.has(a.pos)) {
+            olTotalTicks++;
+            if (a.engagedWithId) olEngagedTicks++;
+          }
+        }
+      }
+
+      if (isRunInit && rushYardsToFirstContact === null && ballState.carrierId) {
+        const carrier = agents.find((a) => a.id === ballState.carrierId);
+        if (carrier) {
+          for (const d of agents) {
+            if (d.side !== 'DEF') continue;
+            if (Math.hypot(d.x - carrier.x, d.y - carrier.y) <= 1.4) {
+              rushYardsToFirstContact = +carrier.y.toFixed(2);
+              break;
+            }
+          }
+        }
+      }
+
+      if (playTerminated || (tick >= effectiveMaxTicks && ballState.state !== 'IN_FLIGHT') || tick >= hardTickCap) {
+        break;
+      }
+
+      const prevBallState = ballState.state;
+      const stepResult = this.stepPhysics(
+        agents,
+        timeSec,
+        stochasticNoise,
+        ballState,
+        fieldContext,
+        maxFieldY
+      );
+
+      if (stepResult.exoticEvent) {
+        lastExoticEvent = stepResult.exoticEvent;
+        if (stepResult.exoticEvent === 'QB_SCRAMBLE' || stepResult.exoticEvent === 'DESIGNED_SCRAMBLE_READ3') {
+          scrambled = true;
+        }
+      }
+
+      if (!passLaunched && ballState.state === 'IN_FLIGHT' && !ballState.isLateral && prevBallState !== 'IN_FLIGHT') {
+        passLaunched = true;
+        timeToThrowSec = +(timeSec + this.dt).toFixed(2);
+        ballFlightDurationSec = ballState.flightDurationSec ?? null;
+        pressuredAtRelease = Boolean(ballState.pressuredAtRelease);
+        const rec = agents.find((a) => a.id === ballState.targetReceiverId);
+        airYards = ballState.targetY ?? (rec ? rec.y : null);
+        if (rec) {
+          let distAtThrow = 99;
+          for (const d of agents) {
+            if (d.side !== 'DEF') continue;
+            const dist = Math.hypot(d.x - rec.x, d.y - rec.y);
+            if (dist < distAtThrow) distAtThrow = dist;
+          }
+          if (distAtThrow < 99) separationAtThrowYds = +distAtThrow.toFixed(3);
+        }
+      }
+
+      if (passLaunched && !passArrived && ballState.state !== 'IN_FLIGHT') {
+        passArrived = true;
+        const recArr = agents.find((a) => a.id === ballState.targetReceiverId);
+        if (recArr) {
+          let distAtArrival = 99;
+          for (const d of agents) {
+            if (d.side !== 'DEF') continue;
+            const dist = Math.hypot(d.x - recArr.x, d.y - recArr.y);
+            if (dist < distAtArrival) distAtArrival = dist;
+          }
+          if (distAtArrival < 99) separationAtArrivalYds = +distAtArrival.toFixed(3);
+        }
+      }
+
+      if (stepResult.terminated) {
+        playTerminated = true;
+        termReason = stepResult.reason;
+        finalTackledYards = stepResult.tackledYards;
+        if (termReason === 'SACK') {
+          minPocketIntegrity = 0;
+          if (timeToPressureSec === null) timeToPressureSec = +(timeSec + this.dt).toFixed(2);
+          if (timeToThrowSec === null) timeToThrowSec = +(timeSec + this.dt).toFixed(2);
+        }
+      }
+    }
+
+    const fallbackCarrier = agents.find(
+      (a) => a.side === 'OFF' && (a.id === ballState.carrierId || a.assignment.role === 'BALL_CARRIER')
+    );
+    const yards =
+      finalTackledYards ??
+      (ballState.state === 'HELD' && fallbackCarrier ? +fallbackCarrier.y.toFixed(2) : 0);
+
+    const metrics = this.evaluateFrameMetrics(
+      agents,
+      finalTimeSec,
+      playTerminated,
+      termReason,
+      yards,
+      ballState,
+      releasePocketIntegrity,
+      fieldContext
+    );
+
+    const sack = termReason === 'SACK';
+    const intercepted = termReason === 'INTERCEPTION';
+    const completed =
+      !scrambled &&
+      (Boolean(ballState.completedPass) ||
+        termReason === 'COMPLETE' ||
+        ballState.state === 'CAUGHT') &&
+      !intercepted &&
+      !sack;
+    const touchdown = termReason === 'TOUCHDOWN';
+    const pressured = sack || minPocketIntegrity < 48 || pressuredAtRelease;
+    const refAir = ballState.catchY ?? airYards;
+    const yacYards = completed && refAir !== null ? +Math.max(0, yards - refAir).toFixed(2) : null;
+
+    return {
+      ticks: finalTick,
+      timeSec: finalTimeSec,
+      down: metrics.down,
+      distance: metrics.distance,
+      yardLineToGoal: metrics.yardLineToGoal,
+      yards,
+      airYards: airYards !== null ? +airYards.toFixed(2) : null,
+      yacYards,
+      epBefore: metrics.epBefore,
+      epAfter: metrics.epAfter,
+      epa: metrics.expectedEpa,
+      isSuccessfulPlay: metrics.isSuccessfulPlay,
+      isEpaSuccess: metrics.isEpaSuccess,
+      isFirstDown: metrics.isFirstDown,
+      terminationReason: termReason,
+      completed,
+      intercepted,
+      sack,
+      scrambled,
+      touchdown,
+      pressured,
+      timeToThrowSec,
+      timeToPressureSec,
+      ballFlightDurationSec,
+      minPocketIntegrity: +minPocketIntegrity.toFixed(1),
+      separationAtThrowYds,
+      separationAtArrivalYds,
+      preSnapCushionYds,
+      rushYardsToFirstContact,
+      olEngagedRate: olTotalTicks > 0 ? +(olEngagedTicks / olTotalTicks).toFixed(4) : 0,
+      exoticEvent: lastExoticEvent,
+      appliedDefDisguise,
+    };
   }
 
   /**
@@ -1450,37 +2187,76 @@ export class All22KinematicEngine {
         }
 
         case 'BALL_CARRIER': {
-          // Multi-Lane Daylight Vision (Bang / Bend / Bounce) with Hysteresis
+          // Multi-Lane Daylight Vision (Bang / Bend / Bounce) with Gap Awareness & Open-Field YAC Evasion
           const baseWp = this.followWaypoints(off, timeSec, maxSpeedYps);
+          const isPostCatchYac = Boolean(ballState.completedPass);
+          const sinceCatchSec =
+            isPostCatchYac && off.caughtAtTimeSec !== undefined
+              ? timeSec - off.caughtAtTimeSec
+              : 99;
+          if (isPostCatchYac) {
+            if (sinceCatchSec < 0.42) {
+              // Realistic catch-tuck & hip-turn transition before reaching full YAC sprint speed
+              const isVerticalStride = off.vy >= 3.5;
+              speedCap = isVerticalStride
+                ? Math.min(maxSpeedYps * 0.62, 5.7)
+                : Math.min(maxSpeedYps * 0.42, 3.9);
+            } else {
+              // Ball-carrying stride tax vs unencumbered sprint (allows pursuing DBs realistic open-field closing angles)
+              speedCap = maxSpeedYps * 0.92;
+            }
+          }
+          const isReadingOptionPass = Boolean(
+            off.optionPass?.enabled &&
+              !off.optionPass.decidedRun &&
+              !ballState.forwardPassThrown &&
+              off.y <= 0.0
+          );
+          const inDaylightZone = isReadingOptionPass
+            ? false
+            : isPostCatchYac
+            ? sinceCatchSec >= 0.55 && off.y < maxFieldY - 2.0 && fieldContext?.sidelineObjective !== 'STOP_CLOCK_OOB'
+            : off.y > -3.8 && off.y < 8.0;
 
-          if (off.y > -3.6 && off.y < 6.0) {
-            const candidateOffsets = [-2.4, -1.2, 0.0, 1.2, 2.4];
+          if (inDaylightZone) {
+            const visionSkill = Math.max(0.65, Math.min(1.22, 0.72 + (off.ratings.awareness - 70) * 0.014));
+            const agilitySkill = Math.max(0.70, Math.min(1.22, 0.78 + (off.ratings.finesse - 75) * 0.013));
+            const candidateOffsets = isPostCatchYac
+              ? [-2.4, -1.2, 0.0, 1.2, 2.4]
+              : [-2.8, -1.8, -0.9, 0.0, 0.9, 1.8, 2.8];
             let bestOffset = off.chosenLaneOffset || 0;
             let bestLaneScore = -999;
 
             for (const candOffset of candidateOffsets) {
-              const candX = Math.max(-22.0, Math.min(22.0, baseWp.x + candOffset));
-              const probeY = off.y + 1.6;
-              let minUnblockedDist = 8.0;
-              let minBlockedDist = 8.0;
+              const candX = Math.max(-23.5, Math.min(23.5, baseWp.x + candOffset));
+              const probeY = off.y + (isPostCatchYac ? 2.2 : 1.75);
+              let minUnblockedDist = 9.0;
+              let minBlockedDist = 9.0;
+              let sealedCreaseBonus = 0;
 
               for (const d of defAgents) {
-                if (d.y < off.y - 0.5) continue; // Ignore defenders behind the runner
+                if (d.y < off.y - 0.5) continue; // Ignore defenders already beaten behind the runner
                 const dist = Math.hypot((d.x - candX) * 1.15, d.y - probeY);
-                const isPinned = prevEngagedMap.get(d.id) && d.leverageScore < 0.20;
+                const isPinned = Boolean(prevEngagedMap.get(d.id) && d.leverageScore < 0.16);
                 if (isPinned) {
                   if (dist < minBlockedDist) minBlockedDist = dist;
+                  // High-vision runners read the blocker's sealed hip and attack the crease beside a pinned defender
+                  if (!isPostCatchYac && dist >= 0.95 && dist <= 2.1) {
+                    sealedCreaseBonus += 0.18 * visionSkill;
+                  }
                 } else {
                   if (dist < minUnblockedDist) minUnblockedDist = dist;
                 }
               }
 
-              // Prefer open daylight away from unblocked defenders, with smooth continuity (hysteresis)
-              const designPenalty = Math.abs(candOffset) * 0.28;
-              const hysteresisPenalty = Math.abs(candOffset - (off.chosenLaneOffset || 0)) * 0.45;
+              // Prefer open daylight away from unblocked defenders, with agility-scaled lane switching
+              const designPenalty = Math.abs(candOffset) * (isPostCatchYac ? 0.24 : 0.22);
+              const hysteresisPenalty =
+                (Math.abs(candOffset - (off.chosenLaneOffset || 0)) * 0.40) / agilitySkill;
               const score =
-                minUnblockedDist * 1.45 +
-                minBlockedDist * 0.40 -
+                minUnblockedDist * (1.48 * visionSkill) +
+                minBlockedDist * 0.28 +
+                Math.min(0.45, sealedCreaseBonus) -
                 designPenalty -
                 hysteresisPenalty;
 
@@ -1490,10 +2266,11 @@ export class All22KinematicEngine {
               }
             }
 
+            const blendAlpha = Math.min(0.50, 0.35 * agilitySkill);
             off.chosenLaneOffset =
-              (off.chosenLaneOffset || 0) * 0.65 + bestOffset * 0.35;
-            goalX = baseWp.x + off.chosenLaneOffset;
-            goalY = Math.max(off.y + 1.5, baseWp.y);
+              (off.chosenLaneOffset || 0) * (1 - blendAlpha) + bestOffset * blendAlpha;
+            goalX = Math.max(-24.5, Math.min(24.5, baseWp.x + off.chosenLaneOffset));
+            goalY = Math.max(off.y + 1.6, baseWp.y);
           } else {
             goalX = baseWp.x;
             goalY = baseWp.y;
@@ -1661,7 +2438,8 @@ export class All22KinematicEngine {
           ? timeSec - (ballState.throwTimeSec ?? timeSec)
           : -1;
       const isManRole = da?.role === 'MAN_COV';
-      const passReactDelaySec = (isManRole ? 0.24 : 0.16) + (100 - def.ratings.awareness) * 0.0020;
+      // Zone defenders read QB eyes/shoulder turn immediately (~0.12s); man defenders react to receiver eyes/hands (~0.22s)
+      const passReactDelaySec = (isManRole ? 0.22 : 0.12) + (100 - def.ratings.awareness) * 0.0018;
       if (
         ballState.state === 'IN_FLIGHT' &&
         !ballState.isLateral &&
@@ -1670,11 +2448,40 @@ export class All22KinematicEngine {
         elapsedPassFlight >= passReactDelaySec &&
         da &&
         !['RUSH_GAP', 'CONTAIN_EDGE', 'BLITZ_A', 'BLITZ_EDGE', 'BLITZ_RUN_GAP', 'CROSS_DOG', 'BLITZ_EDGE_CRASH', 'SPILL', 'FORCE_ALLEY'].includes(da.role) &&
-        Math.hypot(def.x - ballState.targetX, def.y - ballState.targetY) <= 13.5
+        Math.hypot(def.x - ballState.targetX, def.y - ballState.targetY) <= 18.0
       ) {
         goalX = ballState.targetX;
         goalY = ballState.targetY;
         this.steerAgentToward(def, goalX, goalY, maxSpeedYps, 'SPRINT', -Math.PI / 2, timeSec);
+        continue;
+      }
+
+      // Live Post-Catch YAC Pursuit: once a forward pass is caught, ALL 11 defenders converge on the receiver
+      // using authentic intercept-angle geometry (scaled by defender awareness & pursuit speed)
+      if (ballState.completedPass && ballCarrier) {
+        const dist = Math.hypot(ballCarrier.x - def.x, ballCarrier.y - def.y);
+        const isAheadOrLevel = def.y >= ballCarrier.y - 2.0;
+        const leadSec = isAheadOrLevel
+          ? Math.min(0.45, Math.max(0.05, dist / Math.max(6.5, maxSpeedYps * 1.05)))
+          : Math.min(0.28, dist / 10.5);
+        const awrAngleErr = (88 - def.ratings.awareness) * 0.008;
+        const interceptX = Math.max(
+          -25.5,
+          Math.min(25.5, ballCarrier.x + ballCarrier.vx * (leadSec + awrAngleErr))
+        );
+        const interceptY = Math.max(
+          ballCarrier.y - 0.25,
+          ballCarrier.y + Math.max(0, ballCarrier.vy) * leadSec * 0.92
+        );
+        this.steerAgentToward(
+          def,
+          interceptX,
+          interceptY,
+          maxSpeedYps,
+          dist > 1.1 ? 'SPRINT' : 'FOOTWORK',
+          -Math.PI / 2,
+          timeSec
+        );
         continue;
       }
 
@@ -2013,7 +2820,13 @@ export class All22KinematicEngine {
         if (ballCarrier && !(optionPassThreatActive && isZoneOrDbCoverage)) {
           const isBoxDefender = def.startY <= 5.6 && Math.abs(def.startX) <= 7.2;
           const isDeepSafety = !isBoxDefender && def.startY > 5.2;
-          const runKeySec = (isDownLinemanRunKey ? 0.05 : 0.25) * (1 - 0.55 * realAnticipation);
+          const isPostCatchYacPursuit = Boolean(ballState.completedPass);
+          // Ratings-based play recognition & gap-key latency (high awareness triggers cleanly; low awareness hesitates)
+          const awrReactDelta = (85 - def.ratings.awareness) * 0.006;
+          const baseRunKey = isDownLinemanRunKey
+            ? Math.max(0.04, Math.min(0.14, 0.06 + awrReactDelta * 0.4))
+            : Math.max(0.18, Math.min(0.38, 0.26 + awrReactDelta));
+          const runKeySec = isPostCatchYacPursuit ? 0.0 : baseRunKey * (1 - 0.55 * realAnticipation);
 
           if (timeSec < runKeySec) {
             defLocomotion = 'FOOTWORK';
@@ -2021,6 +2834,17 @@ export class All22KinematicEngine {
             // instead of bailing backward/outward toward pass-zone landmarks (e.g. Cover-3 Buzz SS)!
             goalX = isBoxDefender ? def.startX : da.targetX;
             goalY = isBoxDefender ? def.startY : da.targetY;
+          } else if (isPostCatchYacPursuit) {
+            // Live post-catch YAC pursuit: all defenders converge with authentic pursuit-angle lead
+            const dist = Math.hypot(ballCarrier.x - def.x, ballCarrier.y - def.y);
+            const pursuitLead = Math.min(0.38, Math.max(0.06, dist / 10.5));
+            const awrAngleErr = (90 - def.ratings.awareness) * 0.012;
+            defLocomotion = dist > 1.2 ? 'SPRINT' : 'FOOTWORK';
+            goalX = ballCarrier.x + ballCarrier.vx * (pursuitLead + awrAngleErr);
+            goalY = Math.max(
+              ballCarrier.y - 0.3,
+              ballCarrier.y + Math.max(0, ballCarrier.vy) * pursuitLead
+            );
           } else if (inFakeWindow && fakeDecoy && (isBoxDefender || isReadingLB)) {
             // Eye-conflict: reading box/zone defenders pursue the faked pitch/exchange decoy until fake window closes
             defLocomotion = prime >= 0.15 ? 'SPRINT' : 'FOOTWORK';
@@ -2030,14 +2854,23 @@ export class All22KinematicEngine {
             if (inFakeRecovery) defLocomotion = 'FOOTWORK';
             const isOffBallBox = def.startY >= 2.8;
             if (isOffBallBox && !runnerCrossedLos) {
-              // Off-ball LB/box-safety scrape: stay square at fit depth (y=1.8..2.8) instead of diving past the LOS
-              // at -6 yd/s into the backfield (prevents over-pursuing past Duo/Zone cutbacks!).
-              const leadSecX = 0.24 + 0.14 * realAnticipation;
+              // Off-ball LB/box-safety scrape: stay square at fit depth & honor backside gap until RB commits past y=-0.9
+              const leadSecX = 0.20 + 0.14 * realAnticipation;
               const projX = ballCarrier.x + ballCarrier.vx * leadSecX;
+              const isBacksideLb =
+                Math.abs(def.startX - ballCarrier.x) > 2.4 &&
+                Math.sign(def.startX) !== Math.sign(ballCarrier.vx || ballCarrier.x || 1) &&
+                ballCarrier.y < -0.9;
               const outsideLeft = def.startX <= -4.5 && ballCarrier.vx < -1.5 && def.x <= ballCarrier.x + 1.0;
               const outsideRight = def.startX >= 4.5 && ballCarrier.vx > 1.5 && def.x >= ballCarrier.x - 1.0;
-              goalX = outsideLeft ? Math.min(projX - 0.6, def.x) : outsideRight ? Math.max(projX + 0.6, def.x) : projX;
-              goalY = Math.max(1.75, Math.min(def.startY - 0.6, ballCarrier.y + 3.2));
+              if (isBacksideLb) {
+                defLocomotion = 'FOOTWORK';
+                goalX = def.startX * 0.55 + projX * 0.45;
+                goalY = Math.max(2.3, Math.min(def.startY - 0.4, ballCarrier.y + 4.0));
+              } else {
+                goalX = outsideLeft ? Math.min(projX - 0.6, def.x) : outsideRight ? Math.max(projX + 0.6, def.x) : projX;
+                goalY = Math.max(2.05, Math.min(def.startY - 0.5, ballCarrier.y + 3.5));
+              }
             } else {
               const dist = Math.hypot(ballCarrier.x - def.x, ballCarrier.y - def.y);
               const leadSec = runnerCrossedLos ? Math.min(0.24, dist / 9.5) : 0.20 + 0.10 * realAnticipation;
@@ -2052,10 +2885,10 @@ export class All22KinematicEngine {
               defLocomotion = realAnticipation >= 0.45 ? 'SPRINT' : 'FOOTWORK';
               goalX = ballCarrier.x + ballCarrier.vx * (0.25 + 0.10 * realAnticipation);
               goalY = Math.max(
-                3.6,
+                4.2,
                 Math.min(
-                  def.startY - 1.2 - 1.4 * realAnticipation,
-                  ballCarrier.y + 6.5 - 1.5 * realAnticipation
+                  def.startY - 1.0 - 1.4 * realAnticipation,
+                  ballCarrier.y + 7.0 - 1.5 * realAnticipation
                 )
               );
             } else {
@@ -2403,8 +3236,8 @@ export class All22KinematicEngine {
         const isPerimeterStalk = ['WR', 'SL'].includes(blk.pos) && blk.blockRating === undefined;
         const effBlockPwr = blk.blockRating !== undefined ? blk.blockRating : blk.ratings.power;
         const offBase = isPerimeterStalk
-          ? blk.ratings.finesse * 0.65 + effBlockPwr * 0.35
-          : effBlockPwr * 0.58 + blk.ratings.finesse * 0.42;
+          ? blk.ratings.finesse * 0.58 + effBlockPwr * 0.28 + blk.ratings.awareness * 0.14
+          : effBlockPwr * 0.50 + blk.ratings.finesse * 0.34 + blk.ratings.awareness * 0.16;
 
         // Biomechanical & Positional Blocking Mismatch Physics:
         // Pure QBs (pos === 'QB' or blockRating < 58) lack pad level, mass (215-232 lbs vs 270-lb DE),
@@ -2431,8 +3264,30 @@ export class All22KinematicEngine {
           positionalMismatchPenalty = -Math.round((84 - effBlockPwr) * 0.40);
         }
 
-        const offScore = (offBase + positionalMismatchPenalty + blkRep) * comboBonus * (1 + hatBonus);
-        const defScore = def.ratings.power * 0.55 + def.ratings.finesse * 0.45 + defRep;
+        // Authentic run-blocking snap-count & pad-level initiative (subtle first-step OL advantage,
+        // neutralized by high-awareness DL/LBs; calibrated to L3_RunOL1sMAE ~0.33y & ~18% NFL stuff rate)
+        let runInitiativeBonus = 0;
+        if (!isPassBlock && !isQbBlocker) {
+          const snapSurge = Math.max(0, 1.0 - timeSec / 0.50) * 0.35;
+          const defDiagCounter = Math.max(0, (def.ratings.awareness - 82) * 0.10);
+          const sealBetweenCarrier =
+            ballCarrier &&
+            Math.sign(blk.x - ballCarrier.x) === Math.sign(def.x - blk.x) &&
+            Math.abs(def.x - ballCarrier.x) > Math.abs(blk.x - ballCarrier.x)
+              ? 0.25
+              : 0;
+          runInitiativeBonus = Math.max(0, snapSurge - defDiagCounter) + sealBetweenCarrier;
+        }
+
+        const offScore =
+          (offBase + positionalMismatchPenalty + runInitiativeBonus + blkRep) *
+          comboBonus *
+          (1 + hatBonus);
+        const defScore =
+          def.ratings.power * 0.48 +
+          def.ratings.finesse * 0.36 +
+          def.ratings.awareness * 0.16 +
+          defRep;
         const tickNoise = noiseAmp > 0 ? (Math.random() - 0.5) * noiseAmp * 14 : 0;
 
         const rushRatingBias = isPassBlock && !isComboDouble ? -3.5 : 0;
@@ -2448,29 +3303,40 @@ export class All22KinematicEngine {
 
         // ---------------------------------------------------------------------
         // SHEDDING DYNAMICS (Swim / Rip / Bull Disengagement)
-        // Calibrated to empirical NFL pocket sustain (~2.35s base pass / ~1.15s run)
-        // with finite late pass-rush double-team split (~1.80s) so 3-4 man rushes still converge
+        // Calibrated to empirical NFL pocket sustain (~2.35s base pass / ~1.18s run)
+        // driven by defender power/finesse/awareness vs blocker sustain & double-team mass
         // ---------------------------------------------------------------------
-        const rawBaseShedTime = isPassBlock ? 1.06 : 1.15;
+        const rawBaseShedTime = isPassBlock ? 1.06 : 1.18;
         const baseShedTime =
           isQbBlocker && isDlOrEdgeDef
             ? 0.16
             : isQbBlocker && isLbDef
             ? 0.32
             : rawBaseShedTime;
-        const leverageAccel = Math.max(0.32, 1.0 - Math.max(0, def.leverageScore) * 0.65);
-        const shedDurationThreshold =
-          (baseShedTime + ((100 - def.ratings.finesse) / 100) * (isPassBlock ? 0.56 : 0.40)) *
-          leverageAccel;
+        const leverageAccel = Math.max(
+          isPassBlock ? 0.32 : 0.38,
+          1.0 - Math.max(0, def.leverageScore) * (isPassBlock ? 0.65 : 0.60)
+        );
+        const defShedSkill = isPassBlock
+          ? def.ratings.finesse
+          : def.ratings.power * 0.45 + def.ratings.finesse * 0.35 + def.ratings.awareness * 0.20;
+        const blkSustainMod = isPassBlock
+          ? 0
+          : ((effBlockPwr * 0.6 + blk.ratings.finesse * 0.4 - 84) / 100) * 0.25;
+        const shedDurationThreshold = Math.max(
+          isQbBlocker ? 0.14 : isPassBlock ? 0.45 : 0.52,
+          (baseShedTime + ((100 - defShedSkill) / 100) * (isPassBlock ? 0.56 : 0.40) + blkSustainMod) *
+            leverageAccel
+        );
         const singleShed =
           !isComboDouble &&
-          def.leverageScore >= (isPassBlock ? 0.08 : 0.05) &&
-          (def.engagedDuration || 0) >= shedDurationThreshold;
+          ((def.leverageScore >= (isPassBlock ? 0.08 : 0.07) &&
+            (def.engagedDuration || 0) >= shedDurationThreshold) ||
+            (!isPassBlock && def.leverageScore >= 0.02 && (def.engagedDuration || 0) >= 1.32));
         const lateDoubleTeamShed =
           isComboDouble &&
-          isPassBlock &&
-          def.leverageScore >= 0.0 &&
-          (def.engagedDuration || 0) >= 1.80;
+          ((isPassBlock && def.leverageScore >= 0.0 && (def.engagedDuration || 0) >= 1.80) ||
+            (!isPassBlock && def.leverageScore >= 0.24 && (def.engagedDuration || 0) >= 1.20));
         const canShed =
           (!def.shedCooldown || def.shedCooldown === 0) && (singleShed || lateDoubleTeamShed);
 
@@ -2587,18 +3453,18 @@ export class All22KinematicEngine {
           // -------------------------------------------------------------------
           // RUN BLOCKING DRIVE & LATERAL ZONE SEAL TORQUE
           // -------------------------------------------------------------------
-          const pushRate = 1.48 * netAdv;
+          const pushRate = (isComboDouble ? 1.56 : 1.48) * netAdv;
           let reachTorqueX = 0;
           if (blk.assignment.role === 'GAP_ZONE') {
             const gapCoord = GAP_X_COORDS[blk.assignment.gapOrSet] || GAP_X_COORDS.B_RIGHT;
             const reachDir = Math.sign(gapCoord.dx - blk.startX) || 1;
-            reachTorqueX = reachDir * 0.85 * Math.max(0.1, 0.55 + netAdv);
+            reachTorqueX = reachDir * 0.85 * Math.max(0.10, 0.55 + netAdv);
           }
 
           def.vx = def.vx * 0.25 + nx * pushRate + reachTorqueX;
           def.vy = def.vy * 0.25 + ny * pushRate;
-          blk.vx = blk.vx * 0.25 + nx * Math.max(-1.0, pushRate * 0.78) + reachTorqueX;
-          blk.vy = blk.vy * 0.25 + ny * Math.max(-1.0, pushRate * 0.78);
+          blk.vx = blk.vx * 0.25 + nx * Math.max(-1.0, pushRate * 0.80) + reachTorqueX;
+          blk.vy = blk.vy * 0.25 + ny * Math.max(-1.0, pushRate * 0.80);
 
           blk.fx = nx * (0.8 + netAdv);
           blk.fy = ny * (0.8 + netAdv);
@@ -2792,9 +3658,10 @@ export class All22KinematicEngine {
           fieldContext?.yardLineToGoal !== undefined && fieldContext.yardLineToGoal <= 7.0;
         const airDepth = Math.max(0, targetRec.y);
         const depthCompPenalty =
-          Math.max(0, (airDepth - 5.5) * 0.0085) +
-          Math.max(0, (airDepth - 14.5) * 0.008);
+          Math.max(0, (airDepth - 5.2) * 0.0102) +
+          Math.max(0, (airDepth - 14.0) * 0.009);
         const doubleCovPenalty = secondDbDist < 2.0 ? 0.095 : secondDbDist < 3.1 ? 0.040 : 0.0;
+        const zoneTrafficPenalty = !isManPrimary && secondDbDist < 4.5 && airDepth >= 6.0 ? 0.012 : 0.0;
         // BDB 2027 conditional on separation shows Man lowers comp% primarily via tighter separation (2.62y vs 4.24y),
         // with a realistic trail-contest PBU effect when hip-to-hip.
         const manPbuBase = Math.max(0.012, Math.min(0.058, 0.078 - minDbDist * 0.015));
@@ -2804,6 +3671,7 @@ export class All22KinematicEngine {
           1.0 / (1.0 + Math.exp(-0.82 * (minDbDist - 1.46))) -
           depthCompPenalty -
           doubleCovPenalty -
+          zoneTrafficPenalty -
           manPbuPenalty -
           goalLineCompPenalty;
         const throwerSkill =
@@ -2827,7 +3695,7 @@ export class All22KinematicEngine {
           (throwerSkill - 88) * 0.0038 * tightWindowWeight * depthSkillWeight + nonQbPenalty;
         const compProb = Math.max(
           0.10,
-          Math.min(isManPrimary ? 0.80 : 0.84, rawProb * pressurePenalty + qbSkillMod)
+          Math.min(isManPrimary ? 0.80 : 0.83, rawProb * pressurePenalty + qbSkillMod)
         );
 
         const roll = noiseAmp > 0 ? Math.random() : 0.48;
@@ -2852,20 +3720,12 @@ export class All22KinematicEngine {
             };
           }
 
-          // Live post-catch YAC + Hook & Lateral continuation when lateralConfig or fieldContext is active
-    const hasSituationFieldContext = Boolean(
-      fieldContext &&
-        (fieldContext.yardLineToGoal !== undefined ||
-          fieldContext.sidelineObjective !== undefined ||
-          fieldContext.extendedMaxTicks !== undefined ||
-          fieldContext.cappedYacSweep !== undefined)
-    );
-    const hasLiveContinuation = Boolean(
-            targetRec.lateralConfig?.enabled || hasSituationFieldContext
-          );
+          // Live physics post-catch YAC by default (enabled unless caller explicitly requests instantYacResolution)
+          const hasLiveContinuation = fieldContext?.instantYacResolution !== true;
           if (hasLiveContinuation) {
             ballState.state = 'HELD';
             ballState.completedPass = true;
+            ballState.catchY = +targetRec.y.toFixed(2);
             ballState.carrierId = targetRec.id;
             ballState.x = targetRec.x;
             ballState.y = targetRec.y;
@@ -2875,12 +3735,18 @@ export class All22KinematicEngine {
             targetRec.caughtAtTimeSec = timeSec;
             targetRec.tackleContactTicks = 0;
             targetRec.stallTicks = 0;
-            // Realistic catch-gather deceleration & hip orientation on non-vertical hooks/curls/digs
-            if (targetRec.vy <= 1.2) {
-              targetRec.facingAngle = -Math.PI / 2;
-              this.applyVelocityImpulse(targetRec, targetRec.vx * 0.35, targetRec.vy * 0.35, 15.8);
+            // Realistic catch-gather momentum transfer based on route stride & receiver finesse
+            const strideKeep = Math.max(0.48, Math.min(0.64, 0.56 + (targetRec.ratings.finesse - 84) * 0.004));
+            if (targetRec.vy <= 1.0) {
+              // Curl / hitch / comeback gather: stop & plant before turning upfield
+              targetRec.facingAngle = Math.PI / 2;
+              this.applyVelocityImpulse(targetRec, targetRec.vx * 0.25, Math.max(0.4, targetRec.vy * 0.25), 15.6);
+            } else if (targetRec.vy <= 2.4 && Math.abs(targetRec.vx) > 2.0) {
+              // Shallow / crossing route in stride: carry moderate momentum into upfield turn
+              this.applyVelocityImpulse(targetRec, targetRec.vx * 0.48, Math.max(1.0, targetRec.vy * 0.52), 15.6);
             } else {
-              this.applyVelocityImpulse(targetRec, targetRec.vx * 0.72, targetRec.vy * 0.72, 15.8);
+              // Vertical / glance / post caught in stride
+              this.applyVelocityImpulse(targetRec, targetRec.vx * strideKeep, targetRec.vy * strideKeep, 15.6);
             }
             targetRec.waypointOriginX = targetRec.x;
             targetRec.waypointOriginY = targetRec.y;
@@ -2892,8 +3758,17 @@ export class All22KinematicEngine {
                 { x: Math.sign(targetRec.x) * 26.2, y: targetRec.y + 4.5 },
               ];
             } else {
+              // Shade initial YAC vector slightly away from nearest closing defender toward open grass
+              const evadeSign =
+                nearestDef && Math.abs(nearestDef.x - targetRec.x) < 4.0
+                  ? targetRec.x >= nearestDef.x
+                    ? 1
+                    : -1
+                  : 0;
+              const yacX = Math.max(-23.5, Math.min(23.5, targetRec.x + evadeSign * 2.2));
               targetRec.assignment.waypoints = [
-                { x: targetRec.x, y: maxFieldY },
+                { x: yacX, y: Math.min(maxFieldY, targetRec.y + 8.0) },
+                { x: yacX, y: maxFieldY },
               ];
             }
 
@@ -2905,8 +3780,9 @@ export class All22KinematicEngine {
             };
           }
 
-          // Standard instant YAC resolution (preserves exact NFL 2,500-snap calibration baseline)
+          // Legacy instant YAC fallback (only when instantYacResolution: true)
           ballState.state = 'CAUGHT';
+          ballState.catchY = +targetRec.y.toFixed(2);
           ballState.carrierId = targetRec.id;
           ballState.x = targetRec.x;
           ballState.y = targetRec.y;
@@ -2932,33 +3808,39 @@ export class All22KinematicEngine {
             compProb: +compProb.toFixed(3),
           };
         } else {
-          // Contested pass interception check on incompletion (driven by window, zone QB-vision undercut, bracket, pressure, thrower accuracy & awareness)
-          const intWindow = isManPrimary ? 2.55 : 3.30;
+          // Contested pass interception check on incompletion (calibrated to 2.3-2.5% NFL INT/att,
+          // driven by window, zone QB-vision undercut, bracket, pressure, thrower accuracy & awareness, and DB ball skills)
+          const intWindow = isManPrimary ? 2.35 : 4.10;
           const tightFactor = Math.max(0, (intWindow - minDbDist) / intWindow);
-          const bracketBonus = secondDbDist < 2.6 ? 0.034 : secondDbDist < 3.6 ? 0.015 : 0.0;
-          const pressureBonus = isPressured ? 0.024 : 0.0;
-          const zoneEyesBonus = !isManPrimary ? (minDbDist <= 4.2 ? 0.022 : 0.012) : 0.0;
+          const bracketBonus = secondDbDist < 2.6 ? 0.032 : secondDbDist < 3.8 ? 0.016 : 0.0;
+          const pressureBonus = isPressured ? 0.020 : 0.0;
+          // Zone defenders keep eyes on the QB and jump throwing lanes (nflverse: Zone INT% 2.65% > Man INT% 2.25%)
+          const zoneEyesBonus = !isManPrimary ? (minDbDist <= 4.8 ? 0.042 : 0.024) : 0.0;
+          const dbBallSkillMod = nearestDef
+            ? ((nearestDef.ratings.awareness * 0.55 + nearestDef.ratings.finesse * 0.45) - 85) * 0.0012
+            : 0;
           // Centered at NFL average starter baseline (FIN=88, AWR=88)
           const skillIntMod =
             throwerSkill < 88
-              ? (88 - throwerSkill) * 0.0022
-              : -(throwerSkill - 88) * 0.0018;
+              ? (88 - throwerSkill) * 0.0020
+              : -(throwerSkill - 88) * 0.0016;
           const awrIntMod =
             passerRef.pos === 'QB'
               ? passerAwr < 88
-                ? (88 - passerAwr) * 0.0014
-                : -(passerAwr - 88) * 0.0014
+                ? (88 - passerAwr) * 0.0013
+                : -(passerAwr - 88) * 0.0013
               : 0.0;
-          const deepAirHazard = Math.min(0.022, Math.max(0, targetRec.y - 9.0) * 0.0016);
+          const deepAirHazard = Math.min(0.020, Math.max(0, targetRec.y - 9.0) * 0.0015);
           const intProb = Math.max(
-            0.009,
+            0.007,
             Math.min(
               0.24,
-              (isManPrimary ? 0.016 : 0.022) +
-                tightFactor * (isManPrimary ? 0.072 : 0.056) +
+              (isManPrimary ? 0.011 : 0.034) +
+                tightFactor * (isManPrimary ? 0.048 : 0.074) +
                 bracketBonus +
                 pressureBonus +
                 zoneEyesBonus +
+                dbBallSkillMod +
                 skillIntMod +
                 awrIntMod +
                 deepAirHazard
@@ -3013,9 +3895,11 @@ export class All22KinematicEngine {
         };
       }
 
+      const isRedZoneOrGoalLine =
+        fieldContext?.yardLineToGoal !== undefined && fieldContext.yardLineToGoal <= 18.0;
       const hasSituationContextCarrier = Boolean(
         fieldContext &&
-          (fieldContext.yardLineToGoal !== undefined ||
+          (isRedZoneOrGoalLine ||
             fieldContext.sidelineObjective !== undefined ||
             fieldContext.extendedMaxTicks !== undefined ||
             fieldContext.cappedYacSweep !== undefined)
@@ -3287,68 +4171,100 @@ export class All22KinematicEngine {
         }
       }
 
-      // Run / YAC Play Tackle Resolution with Acceleration-Bounded Wrap & Leg Drive
+      // Run / YAC Play Tackle Resolution with Ratings-Driven Contact Radius, Wrap & Leg Drive
       let defendersInContact = 0;
       let closeContact = 0;
       let soloDef: SimAgent | null = null;
+      const isPostCatchCarrier = Boolean(ballState.completedPass);
+      const isWrTypeCarrier = ['WR', 'WR1', 'WR2', 'SL', 'SLOT'].includes(ballCarrier.pos.toUpperCase());
+      const carrierElusivenessMod = Math.max(-0.08, Math.min(0.08, (85 - ballCarrier.ratings.finesse) * 0.004));
       for (const d of defAgents) {
         const dist = Math.hypot(d.x - ballCarrier.x, d.y - ballCarrier.y);
-        // Engaged defenders held by blockers cannot tackle outside their grasp
-        if (d.engagedWithId && d.leverageScore < 0.28 && dist > 0.88) {
+        // Engaged defenders held/sealed by blockers cannot arm-tackle through a blocker's back
+        if (d.engagedWithId && d.leverageScore < 0.22 && dist > 0.74) {
           continue;
         }
-        if (dist < 1.22) {
+        const baseReach = isPostCatchCarrier ? 1.38 : 1.21;
+        const defReach = baseReach + (d.ratings.power - 82) * 0.003 + carrierElusivenessMod;
+        if (dist < defReach) {
           defendersInContact++;
           if (!soloDef) soloDef = d;
-          if (dist < 0.85) closeContact++;
+          if (dist < (isPostCatchCarrier ? 0.90 : 0.84)) closeContact++;
         }
       }
 
       if (defendersInContact > 0) {
         ballCarrier.tackleContactTicks = (ballCarrier.tackleContactTicks || 0) + 1;
         const btkPower = (ballCarrier.ratings.power * 0.55 + ballCarrier.ratings.finesse * 0.45) / 100;
-        const soloPower = soloDef ? soloDef.ratings.power : 82;
+        const soloTackleSkill = soloDef
+          ? soloDef.ratings.power * 0.58 + soloDef.ratings.awareness * 0.22 + soloDef.ratings.finesse * 0.20
+          : 82;
+        const isDbDefender = Boolean(
+          soloDef && ['CB', 'CB1', 'CB2', 'NI', 'NCB', 'DB', 'FS', 'SS'].includes(soloDef.pos)
+        );
+        // Mass-aware mismatch: only heavier backs/TEs/QBs get a size advantage vs DBs (not 185-lb WRs!)
         const isLightDbSolo =
           defendersInContact === 1 &&
-          Boolean(soloDef && ['CB', 'CB1', 'CB2', 'NI', 'NCB', 'DB', 'FS', 'SS'].includes(soloDef.pos));
+          isDbDefender &&
+          (!isWrTypeCarrier || ballCarrier.ratings.power >= (soloDef?.ratings.power ?? 75) + 10);
         const powerAdvantage = Math.max(
-          0.75,
-          Math.min(1.45, (ballCarrier.ratings.power + (isLightDbSolo ? 16 : 6)) / Math.max(55, soloPower))
+          0.70,
+          Math.min(
+            1.45,
+            (ballCarrier.ratings.power + (isLightDbSolo ? 14 : isWrTypeCarrier ? -4 : 5)) /
+              Math.max(55, soloTackleSkill)
+          )
         );
         const breakTackleRoll = noiseAmp > 0 ? Math.random() : 0.50;
         const deepBackfield = ballCarrier.y <= -0.35;
-        const atLos = ballCarrier.y > -0.35 && ballCarrier.y <= 0.35;
+        const atLos = ballCarrier.y > -0.35 && ballCarrier.y <= 0.45;
+
+        const baseBtkProb = isPostCatchCarrier
+          ? isWrTypeCarrier
+            ? 0.09
+            : 0.16
+          : deepBackfield
+          ? 0.12
+          : atLos
+          ? 0.22
+          : 0.28;
 
         if (
           defendersInContact === 1 &&
           ballCarrier.tackleContactTicks === 2 &&
-          breakTackleRoll < (deepBackfield ? 0.14 : atLos ? 0.24 : 0.32) * btkPower * powerAdvantage
+          breakTackleRoll < baseBtkProb * btkPower * powerAdvantage
         ) {
           // Runner breaks solo arm tackle with biomechanical acceleration cap
           ballCarrier.tackleContactTicks = 0;
           this.applyVelocityImpulse(
             ballCarrier,
             ballCarrier.vx,
-            ballCarrier.vy + (deepBackfield ? 0.9 : 1.50) * btkPower,
+            ballCarrier.vy + (deepBackfield ? 0.90 : 1.45) * btkPower,
             15.6
           );
         } else {
-          const dragFactor = deepBackfield
+          const dragFactor = isPostCatchCarrier
+            ? isWrTypeCarrier
+              ? 0.50
+              : 0.62
+            : deepBackfield
             ? 0.50
             : atLos
             ? 0.72
             : defendersInContact >= 2
             ? 0.54
             : isLightDbSolo
-            ? 0.88
-            : 0.84;
-          const legDrive = deepBackfield
+            ? 0.85
+            : 0.80;
+          const legDrive = isPostCatchCarrier
+            ? (isWrTypeCarrier ? 0.12 : 0.36) * btkPower * powerAdvantage
+            : deepBackfield
             ? 0.0
             : atLos
             ? 0.55 * btkPower * powerAdvantage
             : defendersInContact >= 2
             ? 0.22 * btkPower
-            : 0.90 * btkPower * powerAdvantage;
+            : 0.86 * btkPower * powerAdvantage;
           this.applyVelocityImpulse(
             ballCarrier,
             ballCarrier.vx * dragFactor,
@@ -3358,13 +4274,27 @@ export class All22KinematicEngine {
 
           for (const d of defAgents) {
             const dist = Math.hypot(d.x - ballCarrier.x, d.y - ballCarrier.y);
-            if (dist < 1.22 && (!d.engagedWithId || d.leverageScore >= 0.28 || dist <= 0.88)) {
+            if (dist < 1.24 && (!d.engagedWithId || d.leverageScore >= 0.22 || dist <= 0.74)) {
               this.applyVelocityImpulse(d, ballCarrier.vx * 0.72, ballCarrier.vy * 0.72, 15.6);
             }
           }
 
           const wrapTicksNeeded =
-            defendersInContact >= 2 ? 2 : deepBackfield ? 2 : atLos ? 3 : isLightDbSolo ? 6 : 5;
+            defendersInContact >= 2
+              ? 2
+              : isPostCatchCarrier
+              ? isWrTypeCarrier
+                ? closeContact >= 1
+                  ? 1
+                  : 2
+                : 3
+              : deepBackfield
+              ? 2
+              : atLos
+              ? 3
+              : isLightDbSolo
+              ? 5
+              : 4;
           if (
             (closeContact >= 2 && ballCarrier.tackleContactTicks >= 2) ||
             ballCarrier.tackleContactTicks >= wrapTicksNeeded
@@ -3386,7 +4316,7 @@ export class All22KinematicEngine {
           (!hasSituationContextCarrier ||
             fieldContext?.cappedYacSweep ||
             fieldContext?.sidelineObjective === 'STAY_INBOUNDS') &&
-          !fieldContext?.yardLineToGoal &&
+          !isRedZoneOrGoalLine &&
           !ballState.completedPass &&
           ballCarrier.y >= 5.8
         ) {
@@ -3639,8 +4569,8 @@ export class All22KinematicEngine {
           }
         }
 
-        // Case A: SACK DURING PLAY-ACTION MESH
-        if (inPAMesh && closestRusherDist < 0.85 && timeSec >= 0.65) {
+        // Case A: SACK DURING PLAY-ACTION MESH (free rusher crashing unblocked off the fake)
+        if (inPAMesh && closestRusherDist < 0.95 && timeSec >= 0.55) {
           ballState.state = 'DEAD';
           return {
             terminated: true,
@@ -3661,39 +4591,39 @@ export class All22KinematicEngine {
 
         // Case B: Dropback or post-mesh pass execution
         const imminentSack =
-          closestRusherDist < (isPA ? 1.15 : isBlitzLook ? 1.18 : 1.24) &&
-          timeSec >= (isPA ? Math.max(1.45, effectiveMeshDur + 0.55) : 1.15);
+          closestRusherDist < (isPA ? 1.16 : isBlitzLook ? 1.14 : 1.20) &&
+          timeSec >= (isPA ? Math.max(1.28, effectiveMeshDur + 0.36) : 1.15);
         const hasQuickOutlet = routes.some(
           (r) =>
             r.lateralConfig?.enabled ||
             Math.max(0, ...r.assignment.waypoints.map((w) => w.y)) <= 10.0
         );
         const awScale = qb.ratings.awareness / 100;
-        // Per-tick (20 Hz) hot-throw probability; kept calibrated against multi-tick compound hazard
+        const mobilityEscapeBonus = Math.max(-0.02, Math.min(0.06, (qb.ratings.speed - 78) * 0.003));
+        // Per-tick (20 Hz) hot-throw & imminent-escape probabilities; PA obeys authentic pocket/edge-contain hazard
+        // (nflverse 2022-2024: PA sack rate ~6.75% vs straight dropback ~7.31%)
         const hotThrowChance = isPA
           ? hasQuickOutlet
-            ? awScale * 0.26
-            : awScale * 0.14
+            ? awScale * 0.11
+            : awScale * 0.06
           : isGoalLine
           ? awScale * 0.12
           : isBlitzLook
           ? hasQuickOutlet
-            ? awScale * 0.13
-            : awScale * 0.06
+            ? awScale * 0.16
+            : awScale * 0.08
           : hasQuickOutlet
-          ? awScale * 0.04
+          ? awScale * 0.045
           : awScale * 0.025;
         const imminentEscapeChance = isPA
-          ? hasQuickOutlet
-            ? awScale * 0.48
-            : awScale * 0.28
+          ? Math.max(0.06, (hasQuickOutlet ? awScale * 0.22 : awScale * 0.13) + mobilityEscapeBonus)
           : isGoalLine
           ? awScale * 0.18
           : isBlitzLook
           ? hasQuickOutlet
-            ? awScale * 0.24
-            : awScale * 0.11
-          : awScale * 0.05;
+            ? awScale * 0.28
+            : awScale * 0.14
+          : Math.max(0.04, awScale * 0.07 + mobilityEscapeBonus);
         const throwRoll = noiseAmp > 0 ? Math.random() : 0.5;
 
         if (imminentSack && throwRoll >= imminentEscapeChance) {
@@ -3711,7 +4641,7 @@ export class All22KinematicEngine {
           hasQuickOutlet &&
           throwRoll < hotThrowChance &&
           (isPA
-            ? closestRusherDist < 1.85 && timeSec >= Math.max(paMinReady * 0.85, 1.05)
+            ? closestRusherDist < 1.55 && timeSec >= Math.max(paMinReady + 0.12, 1.35)
             : isBlitzLook || isGoalLine
             ? closestRusherDist < 1.80 && timeSec >= Math.max(paMinReady, 1.25)
             : closestRusherDist < 1.38 && timeSec >= Math.max(paMinReady, 2.25));
@@ -4226,27 +5156,16 @@ export class All22KinematicEngine {
     );
   }
 
-  private computeScrimmageGainEpa(gain: number, isTouchdown: boolean): number {
-    let epa: number;
-    if (gain <= 0) {
-      epa = -0.55 - 0.19 * Math.abs(gain);
-    } else if (gain <= 3.0) {
-      epa = -0.55 + gain * 0.083;
-    } else if (gain <= 5.0) {
-      epa = -0.30 + (gain - 3.0) * 0.14;
-    } else if (gain <= 8.0) {
-      epa = -0.02 + (gain - 5.0) * 0.163;
-    } else if (gain <= 12.0) {
-      epa = 0.47 + (gain - 8.0) * 0.0675;
-    } else if (gain <= 19.0) {
-      epa = 0.74 + (gain - 12.0) * 0.060;
-    } else {
-      epa = 1.16 + (gain - 19.0) * 0.062;
-    }
-    if (isTouchdown) {
-      epa += 0.65;
-    }
-    return +Math.max(-2.20, Math.min(isTouchdown ? 3.50 : 2.80, epa)).toFixed(2);
+  private computeScrimmageGainEpa(
+    gain: number,
+    isTouchdown: boolean,
+    fieldContext?: SimFieldContext
+  ): number {
+    return evaluatePlaySuccess(
+      gain,
+      isTouchdown ? 'TOUCHDOWN' : 'TACKLED',
+      fieldContext
+    ).epa;
   }
 
   private followWaypoints(
@@ -4438,8 +5357,21 @@ export class All22KinematicEngine {
     termReason: PlayTickSnapshot['terminationReason'],
     tackledYards: number | null,
     ballState?: BallState,
-    releasePocketIntegrity?: number | null
-  ): { pocketIntegrity: number; trenchNetYards: number; expectedEpa: number } {
+    releasePocketIntegrity?: number | null,
+    fieldContext?: SimFieldContext
+  ): {
+    pocketIntegrity: number;
+    trenchNetYards: number;
+    expectedEpa: number;
+    epBefore: number;
+    epAfter: number;
+    isSuccessfulPlay: boolean;
+    isEpaSuccess: boolean;
+    isFirstDown: boolean;
+    down: 1 | 2 | 3 | 4;
+    distance: number;
+    yardLineToGoal: number;
+  } {
     const off = agents.filter((a) => a.side === 'OFF');
     const def = agents.filter((a) => a.side === 'DEF');
     const qb =
@@ -4453,34 +5385,40 @@ export class All22KinematicEngine {
       off[0];
     const carrier = off.find((a) => a.assignment.role === 'BALL_CARRIER');
 
+    const packOutcome = (
+      pocketIntegrity: number,
+      trenchNetYards: number,
+      gain: number,
+      reason: PlayTickSnapshot['terminationReason'],
+      turnoverSpot?: number | null
+    ) => {
+      const ev = evaluatePlaySuccess(gain, reason, fieldContext, turnoverSpot);
+      return {
+        pocketIntegrity,
+        trenchNetYards,
+        expectedEpa: ev.epa,
+        epBefore: ev.epBefore,
+        epAfter: ev.epAfter,
+        isSuccessfulPlay: ev.isSuccessfulPlay,
+        isEpaSuccess: ev.isEpaSuccess,
+        isFirstDown: ev.isFirstDown,
+        down: ev.down,
+        distance: ev.distance,
+        yardLineToGoal: ev.yardLineToGoal,
+      };
+    };
+
     // -------------------------------------------------------------------------
     // 0. RUINOUS LIVE-BALL LATERAL / BACKFIELD FUMBLE EPA SPIKES
-    //    Unclamped negative EPA tail: defensive recovery in own backfield (-4.85 EPA)
-    //    or downfield (-4.35 EPA); offensive recovery behind LOS (-2.55 EPA)
     // -------------------------------------------------------------------------
     if (termReason === 'FUMBLE_LOST') {
       const spot = tackledYards ?? 0;
-      const lostEpa = spot < 0 ? -4.85 : -4.35;
-      return {
-        pocketIntegrity: 0.0,
-        trenchNetYards: -1.5,
-        expectedEpa: lostEpa,
-      };
+      return packOutcome(0.0, -1.5, spot, 'FUMBLE_LOST', spot);
     }
 
     if (termReason === 'FUMBLE_RECOVERED') {
       const spot = tackledYards ?? -5.0;
-      const recEpa =
-        spot < 0
-          ? Math.max(-2.90, -1.70 - 0.12 * Math.abs(spot))
-          : spot < 3.0
-          ? -1.45
-          : -0.85;
-      return {
-        pocketIntegrity: 25.0,
-        trenchNetYards: -0.8,
-        expectedEpa: +recEpa.toFixed(2),
-      };
+      return packOutcome(25.0, -0.8, spot, 'FUMBLE_RECOVERED');
     }
 
     // -------------------------------------------------------------------------
@@ -4497,18 +5435,13 @@ export class All22KinematicEngine {
         }, 0) / Math.max(1, losLinemen.length);
 
       const netGain = (tackledYards !== null ? tackledYards : carrier.y) - 0.0;
-      const isTd = termReason === 'TOUCHDOWN';
-      return {
-        pocketIntegrity: 100.0,
-        trenchNetYards: +avgTrenchY.toFixed(2),
-        expectedEpa: this.computeScrimmageGainEpa(netGain, isTd),
-      };
+      return packOutcome(100.0, +avgTrenchY.toFixed(2), netGain, termReason ?? 'TACKLED');
     }
 
     // 2. PASS PLAY EVALUATION
-    // Pass Pocket integrity: proximity from closest rusher to QB while QB holds the ball
+    // Pass Pocket integrity: proximity from closest rusher to QB while QB holds the ball (freeze once thrown/caught!)
     let pocketIntegrity = releasePocketIntegrity ?? 100.0;
-    if (!ballState || ballState.state === 'HELD') {
+    if (!ballState || (ballState.state === 'HELD' && !ballState.completedPass && !ballState.forwardPassThrown)) {
       let minRushDist = 9.0;
       const coverageRoles = [
         'HOOK_CURL',
@@ -4541,31 +5474,17 @@ export class All22KinematicEngine {
       Math.max(1, passBlockers.length);
 
     if (termReason === 'SACK') {
-      const sackDepth = Math.abs(tackledYards !== null ? tackledYards : qb.y);
-      const sackEpa = -(1.15 + sackDepth * 0.065);
-      return {
-        pocketIntegrity: 0.0,
-        trenchNetYards: +avgPassOlY.toFixed(2),
-        expectedEpa: +sackEpa.toFixed(2),
-      };
+      const sackYards = tackledYards !== null ? tackledYards : qb.y;
+      return packOutcome(0.0, +avgPassOlY.toFixed(2), Math.min(-1.0, sackYards), 'SACK');
     }
 
     if (termReason === 'INCOMPLETE') {
-      return {
-        pocketIntegrity: +pocketIntegrity.toFixed(1),
-        trenchNetYards: +avgPassOlY.toFixed(2),
-        expectedEpa: -0.48,
-      };
+      return packOutcome(+pocketIntegrity.toFixed(1), +avgPassOlY.toFixed(2), 0.0, 'INCOMPLETE');
     }
 
     if (termReason === 'INTERCEPTION') {
       const spot = ballState?.targetY ?? tackledYards ?? 8.0;
-      const intEpa = spot < 8.0 ? -4.95 : spot < 20.0 ? -4.55 : -4.15;
-      return {
-        pocketIntegrity: +pocketIntegrity.toFixed(1),
-        trenchNetYards: +avgPassOlY.toFixed(2),
-        expectedEpa: intEpa,
-      };
+      return packOutcome(+pocketIntegrity.toFixed(1), +avgPassOlY.toFixed(2), 0.0, 'INTERCEPTION', spot);
     }
 
     if (
@@ -4577,23 +5496,24 @@ export class All22KinematicEngine {
           termReason === 'WHISTLE'))
     ) {
       const gain = tackledYards !== null ? tackledYards : carrier ? carrier.y : 7.0;
-      const isTd = termReason === 'TOUCHDOWN';
-      return {
-        pocketIntegrity: +pocketIntegrity.toFixed(1),
-        trenchNetYards: +avgPassOlY.toFixed(2),
-        expectedEpa: this.computeScrimmageGainEpa(gain, isTd),
-      };
+      return packOutcome(
+        +pocketIntegrity.toFixed(1),
+        +avgPassOlY.toFixed(2),
+        gain,
+        termReason === 'TOUCHDOWN' ? 'TOUCHDOWN' : 'COMPLETE'
+      );
     }
 
     if (ballState?.completedPass && carrier) {
-      return {
-        pocketIntegrity: +pocketIntegrity.toFixed(1),
-        trenchNetYards: +avgPassOlY.toFixed(2),
-        expectedEpa: this.computeScrimmageGainEpa(carrier.y, false),
-      };
+      return packOutcome(
+        +pocketIntegrity.toFixed(1),
+        +avgPassOlY.toFixed(2),
+        carrier.y,
+        'COMPLETE'
+      );
     }
 
-    // Receiver separation factoring depth window
+    // Live in-progress pass frame: estimate continuous EPA anchored to down/distance/yardline
     const skill = off.filter((a) => a.assignment.role === 'ROUTE');
     let bestSep = 0;
     for (const rec of skill) {
@@ -4606,6 +5526,10 @@ export class All22KinematicEngine {
       bestSep = Math.max(bestSep, nearestDb * depthFactor);
     }
 
+    const down: 1 | 2 | 3 | 4 = fieldContext?.down ?? 1;
+    const yardLineToGoal = Math.max(1, Math.min(99, fieldContext?.yardLineToGoal ?? 75));
+    const distance = Math.max(1, Math.min(fieldContext?.distance ?? 10, yardLineToGoal));
+    const epBefore = +computeExpectedPoints(down, distance, yardLineToGoal).toFixed(2);
     const expectedEpa = +(
       -0.35 +
       (pocketIntegrity / 100) * 0.55 +
@@ -4617,6 +5541,14 @@ export class All22KinematicEngine {
       pocketIntegrity: +pocketIntegrity.toFixed(1),
       trenchNetYards: +avgPassOlY.toFixed(2),
       expectedEpa,
+      epBefore,
+      epAfter: +(epBefore + expectedEpa).toFixed(2),
+      isSuccessfulPlay: expectedEpa > 0,
+      isEpaSuccess: expectedEpa > 0,
+      isFirstDown: false,
+      down,
+      distance,
+      yardLineToGoal,
     };
   }
 }

@@ -140,6 +140,8 @@ interface PlayTelemetry {
   yacYards: number | null;
   yards: number;
   epa: number;
+  isSuccessfulPlay: boolean;
+  isEpaSuccess: boolean;
   rushYardsToFirstContact: number | null;
   olEngagedRate: number;
   legalAll: boolean;
@@ -155,6 +157,7 @@ interface AggregatedPassMetrics {
   intPctOnAtt: number;
   intPctOnDb: number;
   explosive15Pct: number;
+  successPct: number;
   epaSuccessPct: number;
   meanYardsPerDb: number;
   meanEpa: number;
@@ -178,6 +181,7 @@ interface AggregatedRushMetrics {
   medianYards: number;
   stuffPct: number;
   successPct: number;
+  epaSuccessPct: number;
   explosive15Pct: number;
   meanEpa: number;
   yardsToContactMean: number;
@@ -292,7 +296,10 @@ function simulatePlayWithTelemetry(
   const isRun = Boolean(rbCarrierInit) && !qbInit?.playAction?.enabled && offAgents.filter((a) => a.assignment.role === 'ROUTE').length <= 1;
   const isPass = !isRun;
 
-  const traj = engine.simulatePlay([...offAgents, ...defAgents], 1.0, fieldContext);
+  const traj = engine.simulatePlay([...offAgents, ...defAgents], 1.0, fieldContext, {
+    recordHistory: true,
+    stopOnTermination: true,
+  });
   const snap0 = traj[0];
   const term = traj.find((s) => s.playOver) || traj[traj.length - 1];
   const defClass = classifyDefenseFromSnap(snap0);
@@ -458,8 +465,9 @@ function simulatePlayWithTelemetry(
   const touchdown = term.terminationReason === 'TOUCHDOWN';
   const pressured = sack || minPocket < 48 || Boolean(throwSnap?.ball?.pressuredAtRelease);
   const timeToThrowSec = throwSnap ? throwSnap.timeSec : sack ? term.timeSec : null;
+  const refAirYards = term.ball?.catchY ?? airYards;
   const yacYards =
-    completed && airYards !== null ? Math.max(0, yards - airYards) : null;
+    completed && refAirYards !== null ? Math.max(0, yards - refAirYards) : null;
 
   return {
     weight,
@@ -489,6 +497,8 @@ function simulatePlayWithTelemetry(
     yacYards,
     yards,
     epa: term.expectedEpa,
+    isSuccessfulPlay: term.isSuccessfulPlay ?? (term.expectedEpa > 0),
+    isEpaSuccess: term.isEpaSuccess ?? (term.expectedEpa > 0),
     rushYardsToFirstContact,
     olEngagedRate: olTotalTicks > 0 ? olEngagedTicks / olTotalTicks : 0,
     legalAll: legal7OnLos && legalUncoveredEnds && legalIneligibleOlBuffer && legalBackwardLateralsOnly,
@@ -508,7 +518,8 @@ function aggregatePass(rows: PlayTelemetry[]): AggregatedPassMetrics {
   const pressW = dropbacks.filter((r) => r.pressured).reduce((a, b) => a + b.weight, 0);
   const intW = attempts.filter((r) => r.intercepted).reduce((a, b) => a + b.weight, 0);
   const expl15W = dropbacks.filter((r) => r.yards >= 15).reduce((a, b) => a + b.weight, 0);
-  const succW = dropbacks.filter((r) => r.epa > 0).reduce((a, b) => a + b.weight, 0);
+  const downDistSuccW = dropbacks.filter((r) => r.isSuccessfulPlay).reduce((a, b) => a + b.weight, 0);
+  const succW = dropbacks.filter((r) => r.isEpaSuccess).reduce((a, b) => a + b.weight, 0);
 
   const tttItems = dropbacks
     .filter((r) => r.timeToThrowSec !== null)
@@ -543,6 +554,7 @@ function aggregatePass(rows: PlayTelemetry[]): AggregatedPassMetrics {
     intPctOnAtt: attW > 0 ? +(100 * (intW / attW)).toFixed(2) : 0,
     intPctOnDb: totalW > 0 ? +(100 * (intW / totalW)).toFixed(2) : 0,
     explosive15Pct: totalW > 0 ? +(100 * (expl15W / totalW)).toFixed(2) : 0,
+    successPct: totalW > 0 ? +(100 * (downDistSuccW / totalW)).toFixed(2) : 0,
     epaSuccessPct: totalW > 0 ? +(100 * (succW / totalW)).toFixed(2) : 0,
     meanYardsPerDb: +weightedMean(dropbacks.map((r) => ({ v: r.yards, w: r.weight }))).toFixed(2),
     meanEpa: +weightedMean(dropbacks.map((r) => ({ v: r.epa, w: r.weight }))).toFixed(4),
@@ -564,7 +576,8 @@ function aggregatePass(rows: PlayTelemetry[]): AggregatedPassMetrics {
 function aggregateRush(rows: PlayTelemetry[]): AggregatedRushMetrics {
   const totalW = rows.reduce((a, b) => a + b.weight, 0);
   const stuffW = rows.filter((r) => r.yards <= 0).reduce((a, b) => a + b.weight, 0);
-  const succW = rows.filter((r) => r.yards >= 4 || r.touchdown).reduce((a, b) => a + b.weight, 0);
+  const succW = rows.filter((r) => r.isSuccessfulPlay).reduce((a, b) => a + b.weight, 0);
+  const epaSuccW = rows.filter((r) => r.isEpaSuccess).reduce((a, b) => a + b.weight, 0);
   const explW = rows.filter((r) => r.yards >= 15).reduce((a, b) => a + b.weight, 0);
   const contactItems = rows
     .filter((r) => r.rushYardsToFirstContact !== null)
@@ -576,6 +589,7 @@ function aggregateRush(rows: PlayTelemetry[]): AggregatedRushMetrics {
     medianYards: +weightedQuantile(rows.map((r) => ({ v: r.yards, w: r.weight })), 0.5).toFixed(2),
     stuffPct: totalW > 0 ? +(100 * (stuffW / totalW)).toFixed(2) : 0,
     successPct: totalW > 0 ? +(100 * (succW / totalW)).toFixed(2) : 0,
+    epaSuccessPct: totalW > 0 ? +(100 * (epaSuccW / totalW)).toFixed(2) : 0,
     explosive15Pct: totalW > 0 ? +(100 * (explW / totalW)).toFixed(2) : 0,
     meanEpa: +weightedMean(rows.map((r) => ({ v: r.epa, w: r.weight }))).toFixed(4),
     yardsToContactMean: +weightedMean(contactItems).toFixed(2),
@@ -1827,6 +1841,27 @@ export async function runTrackingAndChartedValidation(): Promise<void> {
   const AUTOPSY_REPS = Math.max(3, Math.round(5 * repScale));
   const PB_REPS = Math.max(4, Math.round(8 * repScale));
 
+  // Realistic NFL down/distance/yardline cycles so situational EPA & official NFL Success Rate are enforced faithfully
+  const PASS_SITUATION_CYCLE: SimFieldContext[] = [
+    { down: 1, distance: 10, yardLineToGoal: 72 },
+    { down: 1, distance: 10, yardLineToGoal: 55 },
+    { down: 2, distance: 8, yardLineToGoal: 64 },
+    { down: 2, distance: 10, yardLineToGoal: 48 },
+    { down: 2, distance: 6, yardLineToGoal: 36 },
+    { down: 3, distance: 7, yardLineToGoal: 60 },
+    { down: 3, distance: 9, yardLineToGoal: 45 },
+    { down: 3, distance: 4, yardLineToGoal: 28 },
+  ];
+  const RUN_SITUATION_CYCLE: SimFieldContext[] = [
+    { down: 1, distance: 10, yardLineToGoal: 74 },
+    { down: 1, distance: 10, yardLineToGoal: 58 },
+    { down: 1, distance: 10, yardLineToGoal: 42 },
+    { down: 2, distance: 7, yardLineToGoal: 62 },
+    { down: 2, distance: 5, yardLineToGoal: 46 },
+    { down: 2, distance: 9, yardLineToGoal: 32 },
+    { down: 3, distance: 2, yardLineToGoal: 50 },
+  ];
+
   for (const prof of BASELINE_PHILOSOPHIES) {
     const profWeight = prof.id === 'CONV_11_SPREAD' ? 0.45 : prof.id === 'SHANAHAN_12_PA' ? 0.35 : 0.20;
     for (const pid of PASS_PLAYS) {
@@ -1837,12 +1872,14 @@ export async function runTrackingAndChartedValidation(): Promise<void> {
         const defW = LEAGUE_OPEN_DEF_WEIGHTS[df];
         if (defW <= 0) continue;
         for (let r = 0; r < PASS_REPS; r++) {
+          const sit = PASS_SITUATION_CYCLE[(passTelemetry.length + r) % PASS_SITUATION_CYCLE.length];
           passTelemetry.push(
             simulatePlayWithTelemetry(
               engine,
               buildBaselinePlay(prof, pid),
               buildModern2027Defense(df),
-              profWeight * playWeight * defW
+              profWeight * playWeight * defW,
+              sit
             )
           );
         }
@@ -1854,12 +1891,14 @@ export async function runTrackingAndChartedValidation(): Promise<void> {
         const defW = LEAGUE_OPEN_DEF_WEIGHTS[df];
         if (defW <= 0) continue;
         for (let r = 0; r < RUN_REPS; r++) {
+          const sit = RUN_SITUATION_CYCLE[(runTelemetry.length + r) % RUN_SITUATION_CYCLE.length];
           runTelemetry.push(
             simulatePlayWithTelemetry(
               engine,
               buildBaselinePlay(prof, pid),
               buildModern2027Defense(df),
-              profWeight * defW
+              profWeight * defW,
+              sit
             )
           );
         }
@@ -1883,7 +1922,8 @@ export async function runTrackingAndChartedValidation(): Promise<void> {
               engine,
               buildBaselinePlay(prof, pid),
               buildModern2027Defense(df),
-              profWeight * w
+              profWeight * w,
+              { down: 3, distance: 9, yardLineToGoal: 58 }
             )
           );
         }
@@ -1898,6 +1938,8 @@ export async function runTrackingAndChartedValidation(): Promise<void> {
         for (let r = 0; r < GL_REPS; r++) {
           goalLinePassTelemetry.push(
             simulatePlayWithTelemetry(engine, buildBaselinePlay(prof, pid), buildModern2027Defense(df), 1.0, {
+              down: 1,
+              distance: 4,
               yardLineToGoal: 4.0,
               sidelineObjective: 'NORMAL',
             })
@@ -1910,6 +1952,8 @@ export async function runTrackingAndChartedValidation(): Promise<void> {
         for (let r = 0; r < GL_REPS; r++) {
           goalLineRunTelemetry.push(
             simulatePlayWithTelemetry(engine, buildBaselinePlay(prof, pid), buildModern2027Defense(df), 1.0, {
+              down: 1,
+              distance: 4,
               yardLineToGoal: 4.0,
               sidelineObjective: 'NORMAL',
             })
@@ -1963,6 +2007,8 @@ export async function runTrackingAndChartedValidation(): Promise<void> {
   console.log(formatLineDiff('Pressure % (DB)', simPassAll.pressurePct, tr.dropbacks.nonScreenDropbacks.pressurePct, ho.dropbacks.nonScreenDropbacks.pressurePct, '%'));
   console.log(formatLineDiff('INT % (Att)', simPassAll.intPctOnAtt, tr.dropbacks.nonScreenDropbacks.intPctOnAtt, ho.dropbacks.nonScreenDropbacks.intPctOnAtt, '%'));
   console.log(formatLineDiff('Explosive 15+ %', simPassAll.explosive15Pct, tr.dropbacks.nonScreenDropbacks.explosive15Pct, ho.dropbacks.nonScreenDropbacks.explosive15Pct, '%'));
+  console.log(formatLineDiff('Pass EPA Success %', simPassAll.epaSuccessPct, tr.dropbacks.nonScreenDropbacks.epaSuccessPct, ho.dropbacks.nonScreenDropbacks.epaSuccessPct, '%'));
+  console.log(formatLineDiff('Pass Down-Dist Succ%', simPassAll.successPct, tr.dropbacks.nonScreenDropbacks.epaSuccessPct, ho.dropbacks.nonScreenDropbacks.epaSuccessPct, '%'));
   console.log(formatLineDiff('Mean EPA / DB', simPassAll.meanEpa, tr.dropbacks.nonScreenDropbacks.meanEpa, ho.dropbacks.nonScreenDropbacks.meanEpa, ''));
   console.log(formatLineDiff('Time to Throw Mean', simPassAll.tttMean, tr.dropbacks.nonScreenDropbacks.timeToThrow?.mean ?? null, ho.dropbacks.nonScreenDropbacks.timeToThrow?.mean ?? null, 's'));
   console.log(formatLineDiff('Separation at Throw', simPassAll.sepAtThrowMean, ngs.receivingWeekly.avgSeparationYds.mean, null, 'y'));
@@ -1979,6 +2025,8 @@ export async function runTrackingAndChartedValidation(): Promise<void> {
   console.log(formatLineDiff('Blitz (5+) EPA', simPassBlitz.meanEpa, tr.dropbacks.blitz5Plus.meanEpa, ho.dropbacks.blitz5Plus.meanEpa, ''));
   console.log(formatLineDiff('Straight DB Comp %', simPassStraight.compPct, tr.dropbacks.straightDropback.compPctOnAtt, ho.dropbacks.straightDropback.compPctOnAtt, '%'));
   console.log(formatLineDiff('Play-Action Comp %', simPassPA.compPct, tr.dropbacks.playAction.compPctOnAtt, ho.dropbacks.playAction.compPctOnAtt, '%'));
+  console.log(formatLineDiff('Play-Action Sack %', simPassPA.sackPct, tr.dropbacks.playAction.sackPct, ho.dropbacks.playAction.sackPct, '%'));
+  console.log(formatLineDiff('Play-Action Press %', simPassPA.pressurePct, tr.dropbacks.playAction.pressurePct, ho.dropbacks.playAction.pressurePct, '%'));
   console.log(formatLineDiff('Play-Action Expl15 %', simPassPA.explosive15Pct, tr.dropbacks.playAction.explosive15Pct, ho.dropbacks.playAction.explosive15Pct, '%'));
   console.log(formatLineDiff('Play-Action EPA', simPassPA.meanEpa, tr.dropbacks.playAction.meanEpa, ho.dropbacks.playAction.meanEpa, ''));
   console.log(formatLineDiff('3rd & 7-11 Sack %', simThirdLong.sackPct, tr.dropbacks.thirdAndLong_7to11.sackPct, ho.dropbacks.thirdAndLong_7to11.sackPct, '%'));
@@ -2005,7 +2053,9 @@ export async function runTrackingAndChartedValidation(): Promise<void> {
   console.log(formatLineDiff('Rush Mean Yards', simRushAll.meanYards, tr.rushes.allDesignedRushes.meanYards, ho.rushes.allDesignedRushes.meanYards, 'y'));
   console.log(formatLineDiff('Rush Median Yards', simRushAll.medianYards, tr.rushes.allDesignedRushes.medianYards, ho.rushes.allDesignedRushes.medianYards, 'y'));
   console.log(formatLineDiff('Rush Stuff % (<=0y)', simRushAll.stuffPct, tr.rushes.allDesignedRushes.stuffPct, ho.rushes.allDesignedRushes.stuffPct, '%'));
-  console.log(formatLineDiff('Rush Success % (>=4y)', simRushAll.successPct, tr.rushes.allDesignedRushes.successPct, ho.rushes.allDesignedRushes.successPct, '%'));
+  console.log(formatLineDiff('Rush Down-Dist Succ%', simRushAll.successPct, tr.rushes.allDesignedRushes.successPct, ho.rushes.allDesignedRushes.successPct, '%'));
+  console.log(formatLineDiff('Rush EPA Success %', simRushAll.epaSuccessPct, tr.rushes.allDesignedRushes.successPct, ho.rushes.allDesignedRushes.successPct, '%'));
+  console.log(formatLineDiff('Rush Mean EPA', simRushAll.meanEpa, tr.rushes.allDesignedRushes.meanEpa, ho.rushes.allDesignedRushes.meanEpa, ''));
   console.log(formatLineDiff('Rush Explosive 15+ %', simRushAll.explosive15Pct, tr.rushes.allDesignedRushes.explosive15Pct, ho.rushes.allDesignedRushes.explosive15Pct, '%'));
   console.log(formatLineDiff('Light Box (<=6) YPC', simRushLight.meanYards, tr.rushes.lightBox_le6.meanYards, ho.rushes.lightBox_le6.meanYards, 'y'));
   console.log(formatLineDiff('Normal Box (7) YPC', simRushNormal.meanYards, tr.rushes.normalBox_7.meanYards, ho.rushes.normalBox_7.meanYards, 'y'));

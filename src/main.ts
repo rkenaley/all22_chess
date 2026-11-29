@@ -3187,7 +3187,10 @@ class All22WorkstationApp {
     const toGo = this.renderOpts.firstDownYards ?? 10.0;
 
     for (let i = 0; i < runs; i++) {
-      const traj = this.engine.simulatePlay(this.agents, 1.0, this.getActiveFieldContext());
+      const traj = this.engine.simulatePlay(this.agents, 1.0, this.getActiveFieldContext(), {
+        recordHistory: true,
+        stopOnTermination: true,
+      });
       const termIdx = traj.findIndex((s) => s.playOver);
       const activeEndIdx = termIdx >= 0 ? termIdx : traj.length - 1;
       const termFrame = traj[activeEndIdx];
@@ -3260,15 +3263,17 @@ class All22WorkstationApp {
       }
       traces.push({ kind, points: pts, endX, endY, yards: yds });
 
-      const converted = toGo <= 4.0 ? yds >= toGo : yds >= toGo * 0.45;
-      if (
-        (termFrame.expectedEpa > 0 || converted) &&
-        termFrame.terminationReason !== 'SACK' &&
-        termFrame.terminationReason !== 'INCOMPLETE' &&
-        termFrame.terminationReason !== 'INTERCEPTION' &&
-        termFrame.terminationReason !== 'FUMBLE_LOST' &&
-        termFrame.terminationReason !== 'FUMBLE_RECOVERED'
-      ) {
+      const converted = toGo <= 4.0 ? yds >= toGo : yds >= toGo * 0.40;
+      const isSuccess =
+        termFrame.isSuccessfulPlay !== undefined
+          ? termFrame.isSuccessfulPlay
+          : (termFrame.expectedEpa > 0 || converted) &&
+            termFrame.terminationReason !== 'SACK' &&
+            termFrame.terminationReason !== 'INCOMPLETE' &&
+            termFrame.terminationReason !== 'INTERCEPTION' &&
+            termFrame.terminationReason !== 'FUMBLE_LOST' &&
+            termFrame.terminationReason !== 'FUMBLE_RECOVERED';
+      if (isSuccess) {
         successes++;
       }
 
@@ -3403,11 +3408,13 @@ class All22WorkstationApp {
       const finalYds = termSnap.carrierTackledYards ?? 0;
       const toGo = this.renderOpts.firstDownYards ?? 10.0;
       const isSuccess =
-        termSnap.terminationReason !== 'SACK' &&
-        termSnap.terminationReason !== 'INCOMPLETE' &&
-        termSnap.terminationReason !== 'INTERCEPTION' &&
-        termSnap.terminationReason !== 'FUMBLE_LOST' &&
-        (termSnap.expectedEpa > 0 || finalYds >= toGo);
+        termSnap.isSuccessfulPlay !== undefined
+          ? termSnap.isSuccessfulPlay
+          : termSnap.terminationReason !== 'SACK' &&
+            termSnap.terminationReason !== 'INCOMPLETE' &&
+            termSnap.terminationReason !== 'INTERCEPTION' &&
+            termSnap.terminationReason !== 'FUMBLE_LOST' &&
+            (termSnap.expectedEpa > 0 || finalYds >= toGo);
       document.getElementById('val-sr')!.textContent = isSuccess
         ? `WIN (${finalYds >= 0 ? '+' : ''}${finalYds.toFixed(1)}y)`
         : `LOSS (${finalYds >= 0 ? '+' : ''}${finalYds.toFixed(1)}y)`;

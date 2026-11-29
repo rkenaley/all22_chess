@@ -1,40 +1,40 @@
 {
-  "generatedAt": "2026-11-13T17:19:35.846Z",
+  "generatedAt": "2026-11-26T00:48:47.074Z",
   "conceptTested": "KBC_PACKAGED_CONTINUUM_OMEGA",
   "trialsPerCell": 50,
   "staticAlpha": {
     "snaps": 200,
-    "meanYds": 19.04,
-    "meanEpa": 0.344,
-    "successRatePct": 58,
-    "explosiveRatePct": 58,
-    "turnoverRatePct": 1
+    "meanYds": -0.77,
+    "meanEpa": -0.737,
+    "successRatePct": 9,
+    "explosiveRatePct": 0.5,
+    "turnoverRatePct": 2.5
   },
   "reactiveAlpha": {
     "snaps": 200,
-    "meanYds": 11.85,
-    "meanEpa": 0.402,
-    "successRatePct": 90,
-    "explosiveRatePct": 51.5,
-    "turnoverRatePct": 0.5
+    "meanYds": 5.46,
+    "meanEpa": 0.048,
+    "successRatePct": 63,
+    "explosiveRatePct": 2.5,
+    "turnoverRatePct": 1.5
   },
   "staticBeta": {
     "snaps": 200,
-    "meanYds": 11.23,
-    "meanEpa": -0.397,
-    "successRatePct": 39.5,
-    "explosiveRatePct": 39.5,
-    "turnoverRatePct": 1.5
+    "meanYds": 7.76,
+    "meanEpa": -0.063,
+    "successRatePct": 30,
+    "explosiveRatePct": 22.5,
+    "turnoverRatePct": 2
   },
   "reactiveBeta": {
     "snaps": 200,
-    "meanYds": 5.16,
-    "meanEpa": 0.092,
-    "successRatePct": 63.5,
-    "explosiveRatePct": 0.5,
+    "meanYds": 8.58,
+    "meanEpa": 0.486,
+    "successRatePct": 95.5,
+    "explosiveRatePct": 6,
     "turnoverRatePct": 0
   },
-  "staticBlendedEpa": -0.027,
-  "reactiveBlendedEpa": 0.247,
-  "netSurplusEpa": 0.274
+  "staticBlendedEpa": -0.4,
+  "reactiveBlendedEpa": 0.267,
+  "netSurplusEpa": 0.667
 }

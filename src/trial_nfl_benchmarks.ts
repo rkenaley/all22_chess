@@ -1,4 +1,4 @@
-import { All22KinematicEngine, SimAgent, BlockRoleType, GapOrSetCode, LeverageBias } from './engine';
+import { All22KinematicEngine, SimAgent, SimFieldContext, BlockRoleType, GapOrSetCode, LeverageBias } from './engine';
 
 // ============================================================================
 // NFL BENCHMARK EXPECTATION TARGETS (Derived from NFL NGS / PFF / nflfastR)
@@ -327,10 +327,25 @@ export function runNflBenchmarkTrial() {
   console.log(`Evaluating ${passConcepts.length} Pass + ${runConcepts.length} Run Plays against 5 NFL Defensive Fronts (N=${N_BATCH} MC runs/cell)`);
   console.log('========================================================================================\n');
 
+  const PASS_SITS: SimFieldContext[] = [
+    { down: 1, distance: 10, yardLineToGoal: 72 },
+    { down: 2, distance: 8, yardLineToGoal: 62 },
+    { down: 2, distance: 10, yardLineToGoal: 50 },
+    { down: 3, distance: 7, yardLineToGoal: 58 },
+    { down: 3, distance: 9, yardLineToGoal: 44 },
+  ];
+  const RUN_SITS: SimFieldContext[] = [
+    { down: 1, distance: 10, yardLineToGoal: 74 },
+    { down: 1, distance: 10, yardLineToGoal: 56 },
+    { down: 2, distance: 7, yardLineToGoal: 62 },
+    { down: 2, distance: 5, yardLineToGoal: 45 },
+    { down: 3, distance: 2, yardLineToGoal: 50 },
+  ];
+
   // --------------------------------------------------------------------------
   // 1. TRIAL PASSING CONCEPTS
   // --------------------------------------------------------------------------
-  console.log('--- 1. PASSING PLAYS TRIAL ---');
+  console.log('--- 1. PASSING PLAYS TRIAL (HEADLESS simulatePlayFast + SITUATIONAL EPA/SUCCESS) ---');
   let totalPassPlays = 0;
   let totalPressuredPasses = 0;
   let totalSacks = 0;
@@ -338,6 +353,7 @@ export function runNflBenchmarkTrial() {
   let totalTtpSum = 0;
   let ttpCount = 0;
   let positivePassEpaCount = 0;
+  let downDistPassSuccessCount = 0;
 
   interface PassResultRow {
     concept: string;
@@ -347,6 +363,7 @@ export function runNflBenchmarkTrial() {
     meanTtp: number | null;
     meanEpa: number;
     successRate: number;
+    epaSuccessRate: number;
   }
   const passRows: PassResultRow[] = [];
 
@@ -358,53 +375,39 @@ export function runNflBenchmarkTrial() {
       let scenarioTtpSum = 0;
       let scenarioTtpCount = 0;
       let scenarioPositiveEpa = 0;
+      let scenarioDownDistSucc = 0;
 
       for (let i = 0; i < N_BATCH; i++) {
         const off = buildPassPlay(pc);
         const def = buildDefense(df);
-        const traj = engine.simulatePlay([...off, ...def], 1.0); // with stochastic trench noise
+        const sit = PASS_SITS[i % PASS_SITS.length];
+        const res = engine.simulatePlayFast([...off, ...def], 1.0, sit);
 
         totalPassPlays++;
-        const termSnap = traj.find(s => s.playOver);
-        const finalSnap = traj[traj.length - 1];
-        const isSack = termSnap?.terminationReason === 'SACK';
-
-        let ttp: number | null = null;
-        const liveEndTime = termSnap ? termSnap.timeSec : 4.0;
-        for (const snap of traj) {
-          if (snap.timeSec <= liveEndTime && snap.pocketIntegrity < 45) {
-            ttp = snap.timeSec;
-            break;
-          }
-        }
-
-        const isPressure = isSack || ttp !== null;
-        if (isPressure) {
+        if (res.pressured) {
           scenarioPressures++;
           totalPressuredPasses++;
         }
-        if (isSack) {
+        if (res.sack) {
           scenarioSacks++;
           totalSacks++;
         }
-        if (ttp !== null) {
-          scenarioTtpSum += ttp;
+        if (res.timeToPressureSec !== null) {
+          scenarioTtpSum += res.timeToPressureSec;
           scenarioTtpCount++;
-          totalTtpSum += ttp;
+          totalTtpSum += res.timeToPressureSec;
           ttpCount++;
         }
 
-        const epa = finalSnap.expectedEpa;
-        scenarioEpaSum += epa;
-        totalPassEpa += epa;
-        if (
-          epa > 0 &&
-          !isSack &&
-          termSnap?.terminationReason !== 'INCOMPLETE' &&
-          termSnap?.terminationReason !== 'INTERCEPTION'
-        ) {
+        scenarioEpaSum += res.epa;
+        totalPassEpa += res.epa;
+        if (res.isEpaSuccess) {
           scenarioPositiveEpa++;
           positivePassEpaCount++;
+        }
+        if (res.isSuccessfulPlay) {
+          scenarioDownDistSucc++;
+          downDistPassSuccessCount++;
         }
       }
 
@@ -415,7 +418,8 @@ export function runNflBenchmarkTrial() {
         sackRate: +(scenarioSacks / N_BATCH * 100).toFixed(1),
         meanTtp: scenarioTtpCount > 0 ? +(scenarioTtpSum / scenarioTtpCount).toFixed(2) : null,
         meanEpa: +(scenarioEpaSum / N_BATCH).toFixed(2),
-        successRate: +(scenarioPositiveEpa / N_BATCH * 100).toFixed(1),
+        successRate: +(scenarioDownDistSucc / N_BATCH * 100).toFixed(1),
+        epaSuccessRate: +(scenarioPositiveEpa / N_BATCH * 100).toFixed(1),
       });
     }
   }
@@ -428,9 +432,10 @@ export function runNflBenchmarkTrial() {
     'Sack%'.padEnd(10) +
     'Mean TTP(s)'.padEnd(14) +
     'Mean EPA'.padEnd(12) +
-    'Success Rate%'
+    'DD-Succ%'.padEnd(11) +
+    'EPA-Succ%'
   );
-  console.log('-'.repeat(94));
+  console.log('-'.repeat(104));
   for (const r of passRows) {
     console.log(
       r.concept.padEnd(16) +
@@ -439,7 +444,8 @@ export function runNflBenchmarkTrial() {
       `${r.sackRate}%`.padEnd(10) +
       (r.meanTtp !== null ? `${r.meanTtp.toFixed(2)}s` : 'NONE').padEnd(14) +
       (r.meanEpa >= 0 ? `+${r.meanEpa.toFixed(2)}` : r.meanEpa.toFixed(2)).padEnd(12) +
-      `${r.successRate}%`
+      `${r.successRate}%`.padEnd(11) +
+      `${r.epaSuccessRate}%`
     );
   }
 
@@ -447,25 +453,27 @@ export function runNflBenchmarkTrial() {
   const overallPassSackRate = (totalSacks / totalPassPlays) * 100;
   const overallPassMeanTtp = ttpCount > 0 ? totalTtpSum / ttpCount : 0;
   const overallPassMeanEpa = totalPassEpa / totalPassPlays;
-  const overallPassSuccessRate = (positivePassEpaCount / totalPassPlays) * 100;
+  const overallPassSuccessRate = (downDistPassSuccessCount / totalPassPlays) * 100;
+  const overallPassEpaSuccessRate = (positivePassEpaCount / totalPassPlays) * 100;
 
   console.log('\nAGGREGATE SIMULATED PASS RESULTS vs NFL BENCHMARKS:');
-  console.log(`- Pressure Rate: ${overallPassPressureRate.toFixed(1)}% | NFL Target: ${NFL_EXPECTATIONS.PASS.PRESSURE_RATE.min}% - ${NFL_EXPECTATIONS.PASS.PRESSURE_RATE.max}% (mean ${NFL_EXPECTATIONS.PASS.PRESSURE_RATE.mean}%)`);
-  console.log(`- Sack Rate:     ${overallPassSackRate.toFixed(1)}% | NFL Target: ${NFL_EXPECTATIONS.PASS.SACK_RATE.min}% - ${NFL_EXPECTATIONS.PASS.SACK_RATE.max}% (mean ${NFL_EXPECTATIONS.PASS.SACK_RATE.mean}%)`);
-  console.log(`- Time to Press: ${overallPassMeanTtp.toFixed(2)}s | NFL Target: ${NFL_EXPECTATIONS.PASS.TIME_TO_PRESSURE.min}s - ${NFL_EXPECTATIONS.PASS.TIME_TO_PRESSURE.max}s`);
-  console.log(`- Mean Pass EPA: ${overallPassMeanEpa >= 0 ? '+' : ''}${overallPassMeanEpa.toFixed(2)} | NFL Target: +${NFL_EXPECTATIONS.PASS.EPA_PER_PLAY.min} to +${NFL_EXPECTATIONS.PASS.EPA_PER_PLAY.max}`);
-  console.log(`- Success Rate:  ${overallPassSuccessRate.toFixed(1)}% | NFL Target: ${NFL_EXPECTATIONS.PASS.SUCCESS_RATE.min}% - ${NFL_EXPECTATIONS.PASS.SUCCESS_RATE.max}%\n`);
+  console.log(`- Pressure Rate:   ${overallPassPressureRate.toFixed(1)}% | NFL Target: ${NFL_EXPECTATIONS.PASS.PRESSURE_RATE.min}% - ${NFL_EXPECTATIONS.PASS.PRESSURE_RATE.max}% (mean ${NFL_EXPECTATIONS.PASS.PRESSURE_RATE.mean}%)`);
+  console.log(`- Sack Rate:       ${overallPassSackRate.toFixed(1)}% | NFL Target: ${NFL_EXPECTATIONS.PASS.SACK_RATE.min}% - ${NFL_EXPECTATIONS.PASS.SACK_RATE.max}% (mean ${NFL_EXPECTATIONS.PASS.SACK_RATE.mean}%)`);
+  console.log(`- Time to Press:   ${overallPassMeanTtp.toFixed(2)}s | NFL Target: ${NFL_EXPECTATIONS.PASS.TIME_TO_PRESSURE.min}s - ${NFL_EXPECTATIONS.PASS.TIME_TO_PRESSURE.max}s`);
+  console.log(`- Mean Pass EPA:   ${overallPassMeanEpa >= 0 ? '+' : ''}${overallPassMeanEpa.toFixed(2)} | NFL Target: +${NFL_EXPECTATIONS.PASS.EPA_PER_PLAY.min} to +${NFL_EXPECTATIONS.PASS.EPA_PER_PLAY.max}`);
+  console.log(`- DD Success Rate: ${overallPassSuccessRate.toFixed(1)}% | EPA Success Rate: ${overallPassEpaSuccessRate.toFixed(1)}% | NFL Target: ${NFL_EXPECTATIONS.PASS.SUCCESS_RATE.min}% - ${NFL_EXPECTATIONS.PASS.SUCCESS_RATE.max}%\n`);
 
   // --------------------------------------------------------------------------
   // 2. TRIAL RUSHING CONCEPTS
   // --------------------------------------------------------------------------
-  console.log('--- 2. RUSHING PLAYS TRIAL ---');
+  console.log('--- 2. RUSHING PLAYS TRIAL (HEADLESS simulatePlayFast + SITUATIONAL EPA/SUCCESS) ---');
   let totalRunPlays = 0;
   let totalRunYards = 0;
   let totalStuffs = 0;
   let totalExplosives = 0;
   let totalRunEpa = 0;
   let positiveRunEpaCount = 0;
+  let downDistRunSuccessCount = 0;
 
   interface RunResultRow {
     concept: string;
@@ -475,6 +483,7 @@ export function runNflBenchmarkTrial() {
     explosiveRate: number;
     meanEpa: number;
     successRate: number;
+    epaSuccessRate: number;
   }
   const runRows: RunResultRow[] = [];
 
@@ -485,20 +494,16 @@ export function runNflBenchmarkTrial() {
       let scenarioExplosives = 0;
       let scenarioEpaSum = 0;
       let scenarioSuccesses = 0;
+      let scenarioEpaSuccesses = 0;
 
       for (let i = 0; i < N_BATCH; i++) {
         const off = buildRunPlay(rc);
         const def = buildDefense(df);
-        const traj = engine.simulatePlay([...off, ...def], 1.0);
+        const sit = RUN_SITS[i % RUN_SITS.length];
+        const res = engine.simulatePlayFast([...off, ...def], 1.0, sit);
 
         totalRunPlays++;
-        const termSnap = traj.find(s => s.playOver);
-        const finalSnap = traj[traj.length - 1];
-        const carrier = finalSnap.agents.find(a => a.assignment.role === 'BALL_CARRIER')!;
-        const yards = termSnap?.carrierTackledYards !== undefined && termSnap.carrierTackledYards !== null
-          ? termSnap.carrierTackledYards
-          : carrier.y;
-
+        const yards = res.yards;
         scenarioYardsSum += yards;
         totalRunYards += yards;
 
@@ -511,12 +516,15 @@ export function runNflBenchmarkTrial() {
           totalExplosives++;
         }
 
-        const epa = finalSnap.expectedEpa;
-        scenarioEpaSum += epa;
-        totalRunEpa += epa;
+        scenarioEpaSum += res.epa;
+        totalRunEpa += res.epa;
 
-        if (yards >= 4.0 || epa > 0) {
+        if (res.isSuccessfulPlay) {
           scenarioSuccesses++;
+          downDistRunSuccessCount++;
+        }
+        if (res.isEpaSuccess) {
+          scenarioEpaSuccesses++;
           positiveRunEpaCount++;
         }
       }
@@ -529,6 +537,7 @@ export function runNflBenchmarkTrial() {
         explosiveRate: +(scenarioExplosives / N_BATCH * 100).toFixed(1),
         meanEpa: +(scenarioEpaSum / N_BATCH).toFixed(2),
         successRate: +(scenarioSuccesses / N_BATCH * 100).toFixed(1),
+        epaSuccessRate: +(scenarioEpaSuccesses / N_BATCH * 100).toFixed(1),
       });
     }
   }
@@ -541,9 +550,10 @@ export function runNflBenchmarkTrial() {
     'Stuff%'.padEnd(10) +
     'Explosive%'.padEnd(12) +
     'Mean EPA'.padEnd(12) +
-    'Success Rate%'
+    'DD-Succ%'.padEnd(11) +
+    'EPA-Succ%'
   );
-  console.log('-'.repeat(92));
+  console.log('-'.repeat(104));
   for (const r of runRows) {
     console.log(
       r.concept.padEnd(16) +
@@ -552,7 +562,8 @@ export function runNflBenchmarkTrial() {
       `${r.stuffRate}%`.padEnd(10) +
       `${r.explosiveRate}%`.padEnd(12) +
       (r.meanEpa >= 0 ? `+${r.meanEpa.toFixed(2)}` : r.meanEpa.toFixed(2)).padEnd(12) +
-      `${r.successRate}%`
+      `${r.successRate}%`.padEnd(11) +
+      `${r.epaSuccessRate}%`
     );
   }
 
@@ -560,14 +571,15 @@ export function runNflBenchmarkTrial() {
   const overallStuffRate = (totalStuffs / totalRunPlays) * 100;
   const overallExplosiveRate = (totalExplosives / totalRunPlays) * 100;
   const overallRunMeanEpa = totalRunEpa / totalRunPlays;
-  const overallRunSuccessRate = (positiveRunEpaCount / totalRunPlays) * 100;
+  const overallRunSuccessRate = (downDistRunSuccessCount / totalRunPlays) * 100;
+  const overallRunEpaSuccessRate = (positiveRunEpaCount / totalRunPlays) * 100;
 
   console.log('\nAGGREGATE SIMULATED RUSH RESULTS vs NFL BENCHMARKS:');
   console.log(`- Yards Per Carry: ${overallMeanYpc.toFixed(2)}y | NFL Target: ${NFL_EXPECTATIONS.RUN.YPC.min}y - ${NFL_EXPECTATIONS.RUN.YPC.max}y (mean ${NFL_EXPECTATIONS.RUN.YPC.mean}y)`);
   console.log(`- Stuff Rate:      ${overallStuffRate.toFixed(1)}% | NFL Target: ${NFL_EXPECTATIONS.RUN.STUFF_RATE.min}% - ${NFL_EXPECTATIONS.RUN.STUFF_RATE.max}% (mean ${NFL_EXPECTATIONS.RUN.STUFF_RATE.mean}%)`);
   console.log(`- Explosive Rate:  ${overallExplosiveRate.toFixed(1)}% | NFL Target: ${NFL_EXPECTATIONS.RUN.EXPLOSIVE_RATE.min}% - ${NFL_EXPECTATIONS.RUN.EXPLOSIVE_RATE.max}% (mean ${NFL_EXPECTATIONS.RUN.EXPLOSIVE_RATE.mean}%)`);
   console.log(`- Mean Rush EPA:   ${overallRunMeanEpa >= 0 ? '+' : ''}${overallRunMeanEpa.toFixed(2)} | NFL Target: ${NFL_EXPECTATIONS.RUN.EPA_PER_PLAY.min} to ${NFL_EXPECTATIONS.RUN.EPA_PER_PLAY.max}`);
-  console.log(`- Success Rate:    ${overallRunSuccessRate.toFixed(1)}% | NFL Target: ${NFL_EXPECTATIONS.RUN.SUCCESS_RATE.min}% - ${NFL_EXPECTATIONS.RUN.SUCCESS_RATE.max}%\n`);
+  console.log(`- DD Success Rate: ${overallRunSuccessRate.toFixed(1)}% | EPA Success Rate: ${overallRunEpaSuccessRate.toFixed(1)}% | NFL Target: ${NFL_EXPECTATIONS.RUN.SUCCESS_RATE.min}% - ${NFL_EXPECTATIONS.RUN.SUCCESS_RATE.max}%\n`);
 }
 
 if (process.argv[1] && process.argv[1].endsWith('trial_nfl_benchmarks.ts')) {
