@@ -36,7 +36,8 @@
     "analyze:h1h4": "npx tsx src/analyze_h1_h4_playoff_cliff_and_def_moneyball.ts",
     "analyze:h3": "npx tsx src/analyze_h3_hybrid_single_roster.ts",
     "analyze:h5": "npx tsx src/analyze_h5_wr_blindspot_audit.ts",
-    "analyze:h2": "npx tsx src/analyze_h2_rb_cannibalization.ts"
+    "analyze:h2": "npx tsx src/analyze_h2_rb_cannibalization.ts",
+    "analyze:h6": "npx tsx src/analyze_h6_deep_wr_dpi_arbitrage.ts"
   },
   "devDependencies": {
     "@types/node": "^26.6.5",

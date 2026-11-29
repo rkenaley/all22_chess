@@ -12,6 +12,7 @@ import h1h4Raw from './data/h1_h4_playoff_cliff_def_moneyball_report.json';
 import h3Raw from './data/h3_hybrid_single_roster_report.json';
 import h5Raw from './data/h5_wr_blindspot_audit_report.json';
 import h2Raw from './data/h2_rb_cannibalization_report.json';
+import h6Raw from './data/h6_deep_wr_dpi_arbitrage_report.json';
 
 interface SlideSpec {
   id: string;
@@ -35,6 +36,7 @@ const h1h4 = h1h4Raw as typeof h1h4Raw;
 const h3 = h3Raw as typeof h3Raw;
 const h5 = h5Raw as typeof h5Raw;
 const h2 = h2Raw as typeof h2Raw;
+const h6 = h6Raw as typeof h6Raw;
 
 function fmtEpa(v: number): string {
   return `${v >= 0 ? '+' : ''}${v.toFixed(3)}`;
@@ -1465,10 +1467,149 @@ const SLIDES: SlideSpec[] = [
     },
   },
 
-  // SLIDE 15: INTERACTIVE 1080P STUDIO & TAKEAWAYS
+  // SLIDE 15: HYPOTHESIS #6 — DEEP-BALL WR TRACKING & NFL SPOT-FOUL DPI ARBITRAGE
+  {
+    id: 'deep-wr-dpi',
+    shortTitle: '15. H6 Deep DPI',
+    kicker: 'HYPOTHESIS #6 · DEEP-BALL WR TRACKING ACCURACY + NFL SPOT-FOUL DPI (AUTO 1ST)',
+    badge: 'WR ROI JUMPS 11× · NEW #1 ARCHETYPE: $22M QB + $60M OL + $58M WR',
+    render: () => {
+      const wrOff = h6.partB.wrLeverageDeepPass.dpiOff;
+      const wrOn = h6.partB.wrLeverageDeepPass.dpiOn;
+      const dbOn = h6.partB.dbLeverageVsAlphaWr.dpiOn;
+      const mat = h6.matrixResults;
+      const offOrder = [
+        'ALPHA_WR_DPI_HUNTER_22M_QB',
+        'TRENCH_BULLY_R3',
+        'SHAN12_60M_POCKET',
+        'AIR_RAID_STAR_WR_32M_OL',
+      ];
+      const shortOff: Record<string, string> = {
+        ALPHA_WR_DPI_HUNTER_22M_QB: 'DPI Hunter ($22Q/$60OL/$58WR)',
+        TRENCH_BULLY_R3: 'Trench Bully ($22Q/$74OL)',
+        SHAN12_60M_POCKET: 'Shan12 $60M ($60Q/$44OL)',
+        AIR_RAID_STAR_WR_32M_OL: 'Air-Raid ($58Q/$32OL/$58WR)',
+      };
+      const shortCol: Record<string, string> = {
+        ALPHA_WR_DPI_HUNTER_22M_QB: 'DPI Hunter',
+        TRENCH_BULLY_R3: 'Trench Bully',
+        SHAN12_60M_POCKET: 'Shan12 $60M',
+        AIR_RAID_STAR_WR_32M_OL: 'AirRaid $32OL',
+      };
+      const vsSuperDlGroups = offOrder.map((id) => {
+        const bal = mat.find((m) => m.offId === id && m.defId === 'DEF_BALANCED_110M')!;
+        const sdl = mat.find((m) => m.offId === id && m.defId === 'DEF_TRENCH_MONSTER_110M')!;
+        return {
+          label: shortCol[id] || id,
+          aLabel: 'Bal',
+          aVal: bal.nashDpiOn,
+          bLabel: 'SupDL',
+          bVal: sdl.nashDpiOn,
+        };
+      });
+      const dpiHunterVsSdl = mat.find(
+        (m) => m.offId === 'ALPHA_WR_DPI_HUNTER_22M_QB' && m.defId === 'DEF_TRENCH_MONSTER_110M'
+      )!;
+      const airRaidVsSdl = mat.find(
+        (m) => m.offId === 'AIR_RAID_STAR_WR_32M_OL' && m.defId === 'DEF_TRENCH_MONSTER_110M'
+      )!;
+      const sdlDef = h6.defSummary.find((d) => d.defId === 'DEF_TRENCH_MONSTER_110M')!;
+      const nfzDef = h6.defSummary.find((d) => d.defId === 'DEF_NO_FLY_ZONE_110M')!;
+
+      return `
+        <div>
+          <div class="slide-kicker-row">
+            <span class="slide-kicker">HYPOTHESIS #6 · DEEP-BALL WR ACCURACY &amp; NFL SPOT-FOUL PASS INTERFERENCE</span>
+            <span class="slide-pill">WR ROI: +${wrOff.winsPer10M} → +${wrOn.winsPer10M} W/$10M · DB vs ALPHA WR: ${dbOn.deltaPaG} PA/G</span>
+          </div>
+          <h2 class="slide-title">NFL Spot-Foul DPI + WR Deep Tracking Unlocks a New #1 Build: $22M QB + $60M OL + $58M WR</h2>
+          <p class="slide-subtitle">Treating deep accuracy as a WR tracking stat and enabling real NFL Spot-Foul DPI (+auto 1st) jumps WR Cap ROI 11× (+${wrOff.deltaWins17}W → +${wrOn.deltaWins17}W) and cracks <strong>Super-DL $110M ($24M DB)</strong> for ${dpiHunterVsSdl.dpiYdsPer100Db} DPI yds/100DB—yet starving OL to $32M still fails (${airRaidVsSdl.sackOnPct}% sacks!).</p>
+        </div>
+        <div class="slide-body cols-equal-2">
+          <div style="display:flex; flex-direction:column; gap:10px; min-height:0;">
+            <div class="card">
+              <div class="card-title">$165M OFFENSE NASH EPA WITH NFL SPOT-FOUL DPI ENABLED</div>
+              ${svgGroupedCols(vsSuperDlGroups, {
+                max: 0.65,
+                aName: 'vs Balanced $110M Def (DPI ON)',
+                bName: 'vs Super-DL $110M / $24M DB (DPI ON)',
+                aColor: '#38bdf8',
+                bColor: '#10b981',
+              })}
+            </div>
+            <div class="card">
+              <div class="card-title">HEAD-TO-HEAD $165M OFFENSE VS $110M DEFENSE (DPI ON)</div>
+              <table class="deck-table">
+                <thead><tr><th>$165M OFFENSE</th><th>BAL $110M</th><th>SUP-DL $110M</th><th>NO-FLY $110M</th><th>DPI/100DB (SDL)</th></tr></thead>
+                <tbody>
+                  ${offOrder
+                    .map((id) => {
+                      const b = mat.find((m) => m.offId === id && m.defId === 'DEF_BALANCED_110M')!;
+                      const s = mat.find((m) => m.offId === id && m.defId === 'DEF_TRENCH_MONSTER_110M')!;
+                      const n = mat.find((m) => m.offId === id && m.defId === 'DEF_NO_FLY_ZONE_110M')!;
+                      return `
+                      <tr class="${id === 'ALPHA_WR_DPI_HUNTER_22M_QB' ? 'hi' : ''}">
+                        <td>${esc(shortOff[id])}</td>
+                        <td>${fmtSigned(b.nashDpiOn, 3)}</td>
+                        <td>${fmtSigned(s.nashDpiOn, 3)}</td>
+                        <td>${fmtSigned(n.nashDpiOn, 3)}</td>
+                        <td>${s.dpiYdsPer100Db}y (${s.deepDpiRatePct}%)</td>
+                      </tr>`;
+                    })
+                    .join('')}
+                </tbody>
+              </table>
+            </div>
+          </div>
+          <div style="display:flex; flex-direction:column; gap:10px; min-height:0;">
+            <div class="card">
+              <div class="card-title">WR &amp; DB CAP ROI SHIFT: DPI OFF VS REAL NFL SPOT-FOUL DPI</div>
+              <table class="deck-table">
+                <thead><tr><th>CAP UPGRADE</th><th>DPI OFF</th><th>DPI ON</th><th>DEEP COMP / DPI MECHANISM</th></tr></thead>
+                <tbody>
+                  <tr class="hi">
+                    <td>WR (+$28M: $30→$58M)</td>
+                    <td>+${wrOff.deltaWins17}W (+${wrOff.winsPer10M}/10M)</td>
+                    <td style="color:#10b981;">+${wrOn.deltaWins17}W (+${wrOn.winsPer10M}/10M)</td>
+                    <td>Deep Comp +${(wrOn.deepCompHi - wrOn.deepCompLo).toFixed(1)}% · ${wrOn.dpiYdsPer100DbHi} DPI y/100DB</td>
+                  </tr>
+                  <tr>
+                    <td>DB (+$38M vs Alpha WR)</td>
+                    <td>+${h6.partB.dbLeverageVsAlphaWr.dpiOff.deltaDefWins17}W (${h6.partB.dbLeverageVsAlphaWr.dpiOff.deltaPaG} PA)</td>
+                    <td style="color:#38bdf8;">+${dbOn.deltaDefWins17}W (${dbOn.deltaPaG} PA/G)</td>
+                    <td>6× higher ROI vs our prior 0.04W/$10M</td>
+                  </tr>
+                  <tr>
+                    <td>Super-DL $110M ($24DB)</td>
+                    <td>+${sdlDef.meanNashAllowedDpiOff.toFixed(3)} Mean</td>
+                    <td>+${sdlDef.meanNashAllowedDpiOn.toFixed(3)} (#1 Def)</td>
+                    <td>Leaks ${sdlDef.avgDpiYdsSurrenderedPer100Db}y DPI vs ${nfzDef.avgDpiYdsSurrenderedPer100Db}y No-Fly</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="card">
+              <div class="card-title">THE UNIFIED GM SYNTHESIS LAW</div>
+              <ul class="insight-list">
+                <li class="emerald"><strong>Underthrow / Deep-DPI Arbitrage Beats Supermax QB:</strong> Pair a <strong>$22M Mobile QB</strong> with <strong>$60M OL + $58M Alpha WR</strong> — beats Trench Bully AND $60M Pocket across all 3 defenses (+0.505 to +0.558 Nash).</li>
+                <li class="rose"><strong>OL Floor Law Remains Unbroken:</strong> Even with NFL Spot-Foul DPI, Air-Raid ($32M OL) still collapses to <strong>+${airRaidVsSdl.nashDpiOn.toFixed(3)}</strong> (${airRaidVsSdl.sackOnPct}% sacks vs Super-DL) because you can't throw deep from your back.</li>
+                <li class="gold"><strong>Defensive Balance Re-Emerges:</strong> Super-DL $110M still ranks #1 overall, but leaks 2.6× more DPI yards (${sdlDef.avgDpiYdsSurrenderedPer100Db}y vs ${nfzDef.avgDpiYdsSurrenderedPer100Db}y) — making an alpha CB1 mandatory specifically against Alpha-WR deep-shot contenders.</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+        <div class="slide-foot">
+          <span>SOURCE: h6_deep_wr_dpi_arbitrage_report.json (14 reps/cell · Calibrated Comp ${h6.calibration.dpiOn.compPct}% · Avg Spot ${h6.calibration.dpiOn.meanDpiSpotYds}y)</span>
+          <span>DON'T PAY WR BY STARVING OL — PAY ALPHA WR BY SAVING $38M AT QB + KEEPING A $60M OL FLOOR</span>
+        </div>
+      `;
+    },
+  },
+
+  // SLIDE 16: INTERACTIVE 1080P STUDIO & TAKEAWAYS
   {
     id: 'studio-takeaways',
-    shortTitle: '15. Studio',
+    shortTitle: '16. Studio',
     kicker: 'ACTIONABLE PLAYBOOK & 1080P DESIGN WORKBENCH',
     badge: 'LIVE CAP METER + 1-CLICK 13-FRONT BENCHMARK',
     render: () => `

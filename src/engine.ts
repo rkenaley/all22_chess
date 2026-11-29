@@ -154,6 +154,13 @@ export interface SimFieldContext {
    * and elusive WR open-field YAC tackle breaking.
    */
   alphaWrDbPhysicsScale?: number;
+  /**
+   * Opt-in (default false = zero change to baseline calibration) NFL Deep-Ball WR Tracking & Spot-Foul DPI module:
+   * - Shifts deep-ball (>=14y) accuracy weight toward WR ball-tracking/adjustment vs DB ball skills
+   * - Enables empirically calibrated NFL Spot-Foul DPI + Automatic 1st Down on tight/trailing downfield passes
+   * - Allows QBs to target 1-on-1 isolated alpha deep WRs without artificial deep-throw aversion
+   */
+  enableDeepWrDpi?: boolean;
 }
 
 export interface SimRunOptions {
@@ -180,6 +187,7 @@ export interface PlayFastOutcome {
   terminationReason: PlayTickSnapshot['terminationReason'];
   completed: boolean;
   intercepted: boolean;
+  dpi: boolean;
   sack: boolean;
   scrambled: boolean;
   touchdown: boolean;
@@ -362,7 +370,12 @@ export function evaluatePlaySuccess(
     };
   }
 
-  const effGain = termReason === 'INCOMPLETE' ? 0 : gain;
+  const effGain =
+    termReason === 'INCOMPLETE'
+      ? 0
+      : termReason === 'DPI'
+      ? Math.min(Math.max(1, yardLineToGoal - 1), Math.max(1, gain))
+      : gain;
   const newY2g = yardLineToGoal - effGain;
   if (newY2g >= 100) {
     // Safety
@@ -382,7 +395,8 @@ export function evaluatePlaySuccess(
     };
   }
 
-  const isFirstDown = termReason !== 'INCOMPLETE' && termReason !== 'SACK' && effGain >= distance;
+  const isFirstDown =
+    termReason === 'DPI' || (termReason !== 'INCOMPLETE' && termReason !== 'SACK' && effGain >= distance);
   let epAfter: number;
   if (isFirstDown) {
     epAfter = computeExpectedPoints(1, Math.min(10, newY2g), newY2g);
@@ -550,6 +564,7 @@ export interface PlayTickSnapshot {
     | 'COMPLETE'
     | 'INCOMPLETE'
     | 'INTERCEPTION'
+    | 'DPI'
     | 'TOUCHDOWN'
     | 'OUT_OF_BOUNDS'
     | 'FUMBLE_LOST'
@@ -1361,8 +1376,10 @@ export class All22KinematicEngine {
 
     const sack = termReason === 'SACK';
     const intercepted = termReason === 'INTERCEPTION';
+    const dpi = termReason === 'DPI';
     const completed =
       !scrambled &&
+      !dpi &&
       (Boolean(ballState.completedPass) ||
         termReason === 'COMPLETE' ||
         ballState.state === 'CAUGHT') &&
@@ -1391,6 +1408,7 @@ export class All22KinematicEngine {
       terminationReason: termReason,
       completed,
       intercepted,
+      dpi,
       sack,
       scrambled,
       touchdown,
@@ -3710,8 +3728,12 @@ export class All22KinematicEngine {
         const tightWindowWeight =
           minDbDist < 2.2 ? 1.55 : minDbDist < 3.2 ? 1.20 : minDbDist < 4.5 ? 0.85 : 0.45;
         const depthSkillWeight = airDepth >= 10.0 ? 1.25 : airDepth >= 5.0 ? 1.0 : 0.75;
+        const enableDeepWrDpi = Boolean(fieldContext?.enableDeepWrDpi);
+        const deepFrac = enableDeepWrDpi ? Math.max(0, Math.min(1.0, (airDepth - 10.0) / 14.0)) : 0;
+        // On deep shots (>=14y) with Deep-WR tracking enabled, shift 38% of accuracy weight from pure QB placement to WR tracking/adjustment vs DB ball skills
+        const qbDeepWeight = enableDeepWrDpi ? 1.0 - 0.38 * deepFrac : 1.0;
         const qbSkillMod =
-          (throwerSkill - 88) * 0.0038 * tightWindowWeight * depthSkillWeight + nonQbPenalty;
+          (throwerSkill - 88) * 0.0038 * tightWindowWeight * depthSkillWeight * qbDeepWeight + nonQbPenalty;
         const wrDbScale = fieldContext?.alphaWrDbPhysicsScale ?? 0;
         const wrContestedSkill =
           targetRec.ratings.finesse * 0.72 + targetRec.ratings.power * 0.18 + targetRec.ratings.awareness * 0.10;
@@ -3729,10 +3751,26 @@ export class All22KinematicEngine {
                 )
               )
             : 0;
-        const compCap = wrDbScale > 0 ? (isManPrimary ? 0.82 : 0.85) : isManPrimary ? 0.80 : 0.83;
+        // Deep-ball WR ball-tracking & adjustment accuracy (Mike Evans / Tyreek Hill / Justin Jefferson trait)
+        const wrDeepTrackSkill =
+          targetRec.ratings.finesse * 0.45 + targetRec.ratings.awareness * 0.35 + targetRec.ratings.speed * 0.20;
+        const dbDeepBallSkill = nearestDef
+          ? nearestDef.ratings.awareness * 0.55 + nearestDef.ratings.finesse * 0.45
+          : 86;
+        const wrDeepTrackMod = enableDeepWrDpi
+          ? Math.max(
+              -0.14,
+              Math.min(
+                0.15,
+                (wrDeepTrackSkill - dbDeepBallSkill) * 0.0072 * deepFrac * (0.85 + 0.35 * tightWindowWeight) +
+                  (wrContestedSkill - dbPbuSkill) * 0.0024 * (1 - deepFrac) * tightWindowWeight
+              )
+            )
+          : 0;
+        const compCap = wrDbScale > 0 || enableDeepWrDpi ? (isManPrimary ? 0.82 : 0.85) : isManPrimary ? 0.80 : 0.83;
         const compProb = Math.max(
           0.10,
-          Math.min(compCap, rawProb * pressurePenalty + qbSkillMod + wrDbContestMod)
+          Math.min(compCap, rawProb * pressurePenalty + qbSkillMod + wrDbContestMod + wrDeepTrackMod)
         );
 
         const roll = noiseAmp > 0 ? Math.random() : 0.48;
@@ -3893,6 +3931,42 @@ export class All22KinematicEngine {
               tackledYards: 0.0,
               compProb: +compProb.toFixed(3),
             };
+          }
+
+          // NFL Spot-Foul Defensive Pass Interference (DPI) check on tight downfield incompletions
+          // Empirically anchored to nflverse 2022-24 (~1.6-2.2% overall pass DPI; ~10-14% on tight 15y+ Man/trail deep balls)
+          if (enableDeepWrDpi && airDepth >= 7.5 && minDbDist <= 2.35 && nearestDef) {
+            const isTrailingDb = nearestDef.y <= targetRec.y + 0.85;
+            const depthFactor = airDepth >= 22.0 ? 1.80 : airDepth >= 15.0 ? 1.32 : 0.58;
+            const tightDpiFactor = minDbDist <= 1.25 ? 1.48 : minDbDist <= 1.85 ? 1.08 : 0.55;
+            const wrDpiCraft = wrDeepTrackSkill - 87.0;
+            const dbDiscipline = dbDeepBallSkill - 86.0;
+            // Underthrow / back-shoulder arbitrage: savvy WR working back through a trailing DB on an underthrown deep shot
+            const underthrowBonus =
+              airDepth >= 14.5 && isTrailingDb && throwerSkill < 89 && targetRec.ratings.awareness >= 89
+                ? 0.036
+                : 0.0;
+            const baseDpi =
+              0.052 *
+              depthFactor *
+              tightDpiFactor *
+              (isTrailingDb ? 1.48 : 0.72) *
+              (isManPrimary ? 1.32 : 0.78);
+            const skillDpiDelta = (wrDpiCraft * 0.0085 - dbDiscipline * 0.0105) * depthFactor;
+            const dpiProb = Math.max(0.004, Math.min(0.34, baseDpi + skillDpiDelta + underthrowBonus));
+            const dpiRoll = noiseAmp > 0 ? Math.random() : 0.99;
+            if (dpiRoll < dpiProb) {
+              ballState.state = 'DEAD';
+              const maxSpot = Math.max(1, (fieldContext?.yardLineToGoal ?? 75) - 1);
+              const spotYds = Math.min(maxSpot, Math.max(5.0, targetRec.y));
+              return {
+                terminated: true,
+                reason: 'DPI',
+                tackledYards: +spotYds.toFixed(2),
+                compProb: +compProb.toFixed(3),
+                exoticEvent: 'DPI_SPOT_FOUL',
+              };
+            }
           }
 
           ballState.state = 'INCOMPLETE';
@@ -4943,10 +5017,28 @@ export class All22KinematicEngine {
                   : readOrd >= 4 && (throwHot || forceRead4FallbackPass)
                   ? 0.90
                   : 0.35 + Math.max(0, qb.ratings.awareness - 88) * 0.030) + hookPriorityBonus;
+              // When Deep-WR Tracking & NFL Spot-Foul DPI are active, QBs recognize 1-on-1 isolated Alpha WR mismatches deep
+              let deepAlphaBonus = 0.0;
+              if (fieldContext?.enableDeepWrDpi && rec.y >= 10.5 && secondDbDist >= 3.8 && rec.ratings.finesse >= 90) {
+                let nearD: SimAgent | null = null;
+                let nearDist = 99;
+                for (const d of defAgents) {
+                  const dd = Math.hypot(d.x - rec.x, d.y - rec.y);
+                  if (dd < nearDist) {
+                    nearDist = dd;
+                    nearD = d;
+                  }
+                }
+                const wrEdge =
+                  (rec.ratings.finesse * 0.5 + rec.ratings.speed * 0.5) -
+                  (nearD ? nearD.ratings.finesse * 0.5 + nearD.ratings.speed * 0.5 : 85);
+                deepAlphaBonus = Math.max(0.20, Math.min(1.85, 0.45 + wrEdge * 0.15));
+              }
               const targetScore =
                 minDbDist +
                 readBonus +
                 deepDiffPenalty +
+                deepAlphaBonus +
                 hotOutletBonus +
                 fallbackBonus +
                 notYetReadyPenalty +
@@ -5527,6 +5619,11 @@ export class All22KinematicEngine {
 
     if (termReason === 'INCOMPLETE') {
       return packOutcome(+pocketIntegrity.toFixed(1), +avgPassOlY.toFixed(2), 0.0, 'INCOMPLETE');
+    }
+
+    if (termReason === 'DPI') {
+      const spotYds = tackledYards !== null ? tackledYards : Math.max(8.0, ballState?.targetY ?? 15.0);
+      return packOutcome(+pocketIntegrity.toFixed(1), +avgPassOlY.toFixed(2), spotYds, 'DPI');
     }
 
     if (termReason === 'INTERCEPTION') {
