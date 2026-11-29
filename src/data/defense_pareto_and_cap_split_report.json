@@ -1,0 +1,660 @@
+{
+  "generatedAt": "2026-11-29T20:30:54.325Z",
+  "totalNflCapM": 275,
+  "defTiers": {
+    "EDGE": {
+      "lowCapM": 14,
+      "highCapM": 44,
+      "deltaCapM": 30,
+      "lowRatings": {
+        "speed": 82,
+        "accel": 83,
+        "power": 82,
+        "finesse": 81,
+        "awareness": 81
+      },
+      "highRatings": {
+        "speed": 89,
+        "accel": 90,
+        "power": 93,
+        "finesse": 94,
+        "awareness": 91
+      }
+    },
+    "IDL": {
+      "lowCapM": 10,
+      "highCapM": 34,
+      "deltaCapM": 24,
+      "lowRatings": {
+        "speed": 71,
+        "accel": 75,
+        "power": 83,
+        "finesse": 80,
+        "awareness": 81
+      },
+      "highRatings": {
+        "speed": 78,
+        "accel": 82,
+        "power": 94,
+        "finesse": 92,
+        "awareness": 91
+      }
+    },
+    "LB": {
+      "lowCapM": 8,
+      "highCapM": 26,
+      "deltaCapM": 18,
+      "lowRatings": {
+        "speed": 84,
+        "accel": 85,
+        "power": 82,
+        "finesse": 80,
+        "awareness": 82
+      },
+      "highRatings": {
+        "speed": 89,
+        "accel": 90,
+        "power": 88,
+        "finesse": 89,
+        "awareness": 94
+      }
+    },
+    "DB": {
+      "lowCapM": 26,
+      "highCapM": 62,
+      "deltaCapM": 36,
+      "lowRatings": {
+        "speed": 87,
+        "accel": 88,
+        "power": 70,
+        "finesse": 82,
+        "awareness": 82
+      },
+      "highRatings": {
+        "speed": 93,
+        "accel": 94,
+        "power": 78,
+        "finesse": 93,
+        "awareness": 93
+      }
+    }
+  },
+  "defMainEffects": {
+    "EDGE": {
+      "group": "EDGE",
+      "deltaCapM": 30,
+      "deltaWins": 1,
+      "winsPer10M": 0.33,
+      "varSharePct": 47.7,
+      "deltaPaG": -3.63,
+      "deltaEpaAllowed": -0.0567,
+      "physics": {
+        "dSack": -0.56,
+        "dPress": 2.43,
+        "dComp": -3.31,
+        "dInt": -0.17,
+        "dYac": -0.07,
+        "dRush": -1.05
+      }
+    },
+    "IDL": {
+      "group": "IDL",
+      "deltaCapM": 24,
+      "deltaWins": 0.47,
+      "winsPer10M": 0.2,
+      "varSharePct": 10.5,
+      "deltaPaG": -1.6,
+      "deltaEpaAllowed": -0.0249,
+      "physics": {
+        "dSack": -0.31,
+        "dPress": 7.36,
+        "dComp": -0.48,
+        "dInt": -0.27,
+        "dYac": -0.23,
+        "dRush": -0.9
+      }
+    },
+    "LB": {
+      "group": "LB",
+      "deltaCapM": 18,
+      "deltaWins": 0.24,
+      "winsPer10M": 0.13,
+      "varSharePct": 2.7,
+      "deltaPaG": -1.09,
+      "deltaEpaAllowed": -0.017,
+      "physics": {
+        "dSack": 1.44,
+        "dPress": 1.3,
+        "dComp": 2.61,
+        "dInt": 0.27,
+        "dYac": -0.22,
+        "dRush": 0.11
+      }
+    },
+    "DB": {
+      "group": "DB",
+      "deltaCapM": 36,
+      "deltaWins": 0.13,
+      "winsPer10M": 0.04,
+      "varSharePct": 0.8,
+      "deltaPaG": -0.48,
+      "deltaEpaAllowed": -0.0076,
+      "physics": {
+        "dSack": -0.03,
+        "dPress": 0.79,
+        "dComp": 0.46,
+        "dInt": -0.04,
+        "dYac": -0.15,
+        "dRush": -0.21
+      }
+    }
+  },
+  "defInteractions": [
+    {
+      "pair": "EDGE × IDL",
+      "deltaWins": 0.39,
+      "varSharePct": 7.3
+    },
+    {
+      "pair": "IDL × LB",
+      "deltaWins": -0.37,
+      "varSharePct": 6.5
+    },
+    {
+      "pair": "LB × DB",
+      "deltaWins": 0.36,
+      "varSharePct": 6.2
+    },
+    {
+      "pair": "EDGE × LB",
+      "deltaWins": -0.25,
+      "varSharePct": 3
+    },
+    {
+      "pair": "EDGE × DB",
+      "deltaWins": -0.03,
+      "varSharePct": 0
+    },
+    {
+      "pair": "IDL × DB",
+      "deltaWins": 0.02,
+      "varSharePct": 0
+    }
+  ],
+  "defFactorialRuns": [
+    {
+      "code": "eild",
+      "levels": {
+        "EDGE": -1,
+        "IDL": -1,
+        "LB": -1,
+        "DB": -1
+      },
+      "capM": 58,
+      "epaAllowed": 0.1845,
+      "paG": 33.81,
+      "expWinsVsAvgOff": 4.87,
+      "sackPct": 5.19,
+      "pressPct": 14.29,
+      "compPct": 68.49,
+      "intPct": 5.48,
+      "meanYac": 4.82,
+      "rushYpc": 6.3
+    },
+    {
+      "code": "Eild",
+      "levels": {
+        "EDGE": 1,
+        "IDL": -1,
+        "LB": -1,
+        "DB": -1
+      },
+      "capM": 88,
+      "epaAllowed": 0.1597,
+      "paG": 32.22,
+      "expWinsVsAvgOff": 5.27,
+      "sackPct": 5.6,
+      "pressPct": 17.67,
+      "compPct": 62.56,
+      "intPct": 3.2,
+      "meanYac": 5.52,
+      "rushYpc": 5.26
+    },
+    {
+      "code": "eIld",
+      "levels": {
+        "EDGE": -1,
+        "IDL": 1,
+        "LB": -1,
+        "DB": -1
+      },
+      "capM": 82,
+      "epaAllowed": 0.2197,
+      "paG": 36.06,
+      "expWinsVsAvgOff": 4.36,
+      "sackPct": 6.22,
+      "pressPct": 20.89,
+      "compPct": 65.88,
+      "intPct": 2.84,
+      "meanYac": 5.4,
+      "rushYpc": 5.7
+    },
+    {
+      "code": "EIld",
+      "levels": {
+        "EDGE": 1,
+        "IDL": 1,
+        "LB": -1,
+        "DB": -1
+      },
+      "capM": 112,
+      "epaAllowed": 0.0711,
+      "paG": 26.55,
+      "expWinsVsAvgOff": 7.07,
+      "sackPct": 6.22,
+      "pressPct": 27.56,
+      "compPct": 61.61,
+      "intPct": 4.74,
+      "meanYac": 4.47,
+      "rushYpc": 4.67
+    },
+    {
+      "code": "eiLd",
+      "levels": {
+        "EDGE": -1,
+        "IDL": -1,
+        "LB": 1,
+        "DB": -1
+      },
+      "capM": 76,
+      "epaAllowed": 0.1823,
+      "paG": 33.67,
+      "expWinsVsAvgOff": 4.9,
+      "sackPct": 8.47,
+      "pressPct": 16.53,
+      "compPct": 68.06,
+      "intPct": 3.24,
+      "meanYac": 4.68,
+      "rushYpc": 6.86
+    },
+    {
+      "code": "EiLd",
+      "levels": {
+        "EDGE": 1,
+        "IDL": -1,
+        "LB": 1,
+        "DB": -1
+      },
+      "capM": 106,
+      "epaAllowed": 0.1542,
+      "paG": 31.87,
+      "expWinsVsAvgOff": 5.37,
+      "sackPct": 8.3,
+      "pressPct": 16.59,
+      "compPct": 66.67,
+      "intPct": 3.81,
+      "meanYac": 4.55,
+      "rushYpc": 5.76
+    },
+    {
+      "code": "eILd",
+      "levels": {
+        "EDGE": -1,
+        "IDL": 1,
+        "LB": 1,
+        "DB": -1
+      },
+      "capM": 100,
+      "epaAllowed": 0.1681,
+      "paG": 32.76,
+      "expWinsVsAvgOff": 5.13,
+      "sackPct": 8.6,
+      "pressPct": 23.98,
+      "compPct": 69.8,
+      "intPct": 3.47,
+      "meanYac": 4.64,
+      "rushYpc": 5.04
+    },
+    {
+      "code": "EILd",
+      "levels": {
+        "EDGE": 1,
+        "IDL": 1,
+        "LB": 1,
+        "DB": -1
+      },
+      "capM": 130,
+      "epaAllowed": 0.1377,
+      "paG": 30.81,
+      "expWinsVsAvgOff": 5.67,
+      "sackPct": 4.91,
+      "pressPct": 21.43,
+      "compPct": 64.79,
+      "intPct": 3.29,
+      "meanYac": 4.44,
+      "rushYpc": 4.83
+    },
+    {
+      "code": "eilD",
+      "levels": {
+        "EDGE": -1,
+        "IDL": -1,
+        "LB": -1,
+        "DB": 1
+      },
+      "capM": 94,
+      "epaAllowed": 0.2309,
+      "paG": 36.78,
+      "expWinsVsAvgOff": 4.21,
+      "sackPct": 5.93,
+      "pressPct": 12.29,
+      "compPct": 68.47,
+      "intPct": 2.7,
+      "meanYac": 4.72,
+      "rushYpc": 6.12
+    },
+    {
+      "code": "EilD",
+      "levels": {
+        "EDGE": 1,
+        "IDL": -1,
+        "LB": -1,
+        "DB": 1
+      },
+      "capM": 124,
+      "epaAllowed": 0.1719,
+      "paG": 33,
+      "expWinsVsAvgOff": 5.07,
+      "sackPct": 7.23,
+      "pressPct": 17.87,
+      "compPct": 65.14,
+      "intPct": 3.21,
+      "meanYac": 5.01,
+      "rushYpc": 5.38
+    },
+    {
+      "code": "eIlD",
+      "levels": {
+        "EDGE": -1,
+        "IDL": 1,
+        "LB": -1,
+        "DB": 1
+      },
+      "capM": 118,
+      "epaAllowed": 0.167,
+      "paG": 32.69,
+      "expWinsVsAvgOff": 5.15,
+      "sackPct": 5.83,
+      "pressPct": 21.08,
+      "compPct": 63.81,
+      "intPct": 3.33,
+      "meanYac": 4.72,
+      "rushYpc": 5.39
+    },
+    {
+      "code": "EIlD",
+      "levels": {
+        "EDGE": 1,
+        "IDL": 1,
+        "LB": -1,
+        "DB": 1
+      },
+      "capM": 148,
+      "epaAllowed": 0.1102,
+      "paG": 29.05,
+      "expWinsVsAvgOff": 6.21,
+      "sackPct": 5.41,
+      "pressPct": 25.23,
+      "compPct": 63.33,
+      "intPct": 3.33,
+      "meanYac": 4.15,
+      "rushYpc": 4.31
+    },
+    {
+      "code": "eiLD",
+      "levels": {
+        "EDGE": -1,
+        "IDL": -1,
+        "LB": 1,
+        "DB": 1
+      },
+      "capM": 112,
+      "epaAllowed": 0.1505,
+      "paG": 31.63,
+      "expWinsVsAvgOff": 5.44,
+      "sackPct": 7.79,
+      "pressPct": 17.32,
+      "compPct": 68.54,
+      "intPct": 5.16,
+      "meanYac": 4.61,
+      "rushYpc": 6.53
+    },
+    {
+      "code": "EiLD",
+      "levels": {
+        "EDGE": 1,
+        "IDL": -1,
+        "LB": 1,
+        "DB": 1
+      },
+      "capM": 142,
+      "epaAllowed": 0.1129,
+      "paG": 29.23,
+      "expWinsVsAvgOff": 6.15,
+      "sackPct": 6.11,
+      "pressPct": 20.09,
+      "compPct": 63.72,
+      "intPct": 4.19,
+      "meanYac": 4.94,
+      "rushYpc": 4.96
+    },
+    {
+      "code": "eILD",
+      "levels": {
+        "EDGE": -1,
+        "IDL": 1,
+        "LB": 1,
+        "DB": 1
+      },
+      "capM": 136,
+      "epaAllowed": 0.1709,
+      "paG": 32.94,
+      "expWinsVsAvgOff": 5.09,
+      "sackPct": 7.62,
+      "pressPct": 26.01,
+      "compPct": 69.9,
+      "intPct": 4.37,
+      "meanYac": 4.61,
+      "rushYpc": 5.83
+    },
+    {
+      "code": "EILD",
+      "levels": {
+        "EDGE": 1,
+        "IDL": 1,
+        "LB": 1,
+        "DB": 1
+      },
+      "capM": 166,
+      "epaAllowed": 0.1026,
+      "paG": 28.57,
+      "expWinsVsAvgOff": 6.36,
+      "sackPct": 7.37,
+      "pressPct": 25.35,
+      "compPct": 68.66,
+      "intPct": 3.48,
+      "meanYac": 4.58,
+      "rushYpc": 4.21
+    }
+  ],
+  "offDefCapSplitSweep": [
+    {
+      "strategy": "TRENCH_OPTIMAL",
+      "offPct": 45,
+      "defPct": 55,
+      "offCapM": 123.8,
+      "defCapM": 151.3,
+      "offEpa": 0.1057,
+      "defEpaAllowed": 0.1293,
+      "netEpa": -0.0236,
+      "pfG": 28.76,
+      "paG": 30.28,
+      "netPpg": -1.52,
+      "expWins": 7.98
+    },
+    {
+      "strategy": "TRENCH_OPTIMAL",
+      "offPct": 50,
+      "defPct": 50,
+      "offCapM": 137.5,
+      "defCapM": 137.5,
+      "offEpa": 0.0214,
+      "defEpaAllowed": 0.1207,
+      "netEpa": -0.0993,
+      "pfG": 23.37,
+      "paG": 29.72,
+      "netPpg": -6.35,
+      "expWins": 6.14
+    },
+    {
+      "strategy": "TRENCH_OPTIMAL",
+      "offPct": 55,
+      "defPct": 45,
+      "offCapM": 151.3,
+      "defCapM": 123.8,
+      "offEpa": 0.1523,
+      "defEpaAllowed": 0.1557,
+      "netEpa": -0.0034,
+      "pfG": 31.75,
+      "paG": 31.96,
+      "netPpg": -0.21,
+      "expWins": 8.43
+    },
+    {
+      "strategy": "TRENCH_OPTIMAL",
+      "offPct": 60,
+      "defPct": 40,
+      "offCapM": 165,
+      "defCapM": 110,
+      "offEpa": 0.1895,
+      "defEpaAllowed": 0.1393,
+      "netEpa": 0.0502,
+      "pfG": 34.13,
+      "paG": 30.92,
+      "netPpg": 3.21,
+      "expWins": 9.49
+    },
+    {
+      "strategy": "TRENCH_OPTIMAL",
+      "offPct": 65,
+      "defPct": 35,
+      "offCapM": 178.8,
+      "defCapM": 96.3,
+      "offEpa": 0.2052,
+      "defEpaAllowed": 0.231,
+      "netEpa": -0.0258,
+      "pfG": 35.13,
+      "paG": 36.78,
+      "netPpg": -1.65,
+      "expWins": 8.04
+    },
+    {
+      "strategy": "TRENCH_OPTIMAL",
+      "offPct": 70,
+      "defPct": 30,
+      "offCapM": 192.5,
+      "defCapM": 82.5,
+      "offEpa": 0.2341,
+      "defEpaAllowed": 0.2247,
+      "netEpa": 0.0094,
+      "pfG": 36.98,
+      "paG": 36.38,
+      "netPpg": 0.6,
+      "expWins": 8.66
+    },
+    {
+      "strategy": "STAR_QB_HEAVY",
+      "offPct": 45,
+      "defPct": 55,
+      "offCapM": 123.8,
+      "defCapM": 151.3,
+      "offEpa": 0.0529,
+      "defEpaAllowed": 0.1397,
+      "netEpa": -0.0868,
+      "pfG": 25.39,
+      "paG": 30.94,
+      "netPpg": -5.55,
+      "expWins": 6.54
+    },
+    {
+      "strategy": "STAR_QB_HEAVY",
+      "offPct": 50,
+      "defPct": 50,
+      "offCapM": 137.5,
+      "defCapM": 137.5,
+      "offEpa": 0.1266,
+      "defEpaAllowed": 0.149,
+      "netEpa": -0.0224,
+      "pfG": 30.1,
+      "paG": 31.54,
+      "netPpg": -1.44,
+      "expWins": 8.03
+    },
+    {
+      "strategy": "STAR_QB_HEAVY",
+      "offPct": 55,
+      "defPct": 45,
+      "offCapM": 151.3,
+      "defCapM": 123.8,
+      "offEpa": 0.179,
+      "defEpaAllowed": 0.1193,
+      "netEpa": 0.0597,
+      "pfG": 33.46,
+      "paG": 29.64,
+      "netPpg": 3.82,
+      "expWins": 9.71
+    },
+    {
+      "strategy": "STAR_QB_HEAVY",
+      "offPct": 60,
+      "defPct": 40,
+      "offCapM": 165,
+      "defCapM": 110,
+      "offEpa": 0.2434,
+      "defEpaAllowed": 0.1864,
+      "netEpa": 0.057,
+      "pfG": 37.58,
+      "paG": 33.93,
+      "netPpg": 3.65,
+      "expWins": 9.52
+    },
+    {
+      "strategy": "STAR_QB_HEAVY",
+      "offPct": 65,
+      "defPct": 35,
+      "offCapM": 178.8,
+      "defCapM": 96.3,
+      "offEpa": 0.2164,
+      "defEpaAllowed": 0.1809,
+      "netEpa": 0.0355,
+      "pfG": 35.85,
+      "paG": 33.58,
+      "netPpg": 2.27,
+      "expWins": 9.16
+    },
+    {
+      "strategy": "STAR_QB_HEAVY",
+      "offPct": 70,
+      "defPct": 30,
+      "offCapM": 192.5,
+      "defCapM": 82.5,
+      "offEpa": 0.2,
+      "defEpaAllowed": 0.1746,
+      "netEpa": 0.0254,
+      "pfG": 34.8,
+      "paG": 33.17,
+      "netPpg": 1.63,
+      "expWins": 8.98
+    }
+  ]
+}

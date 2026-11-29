@@ -1315,3 +1315,144 @@ select {
   line-height: 1.42;
   color: #cbd5e1;
 }
+
+/* ==================== IMPLIED CAP METER & 13-FRONT BENCHMARK MODAL ==================== */
+.cap-meter-pill {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 4px;
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  background: rgba(56, 189, 248, 0.13);
+  color: var(--accent-primary);
+  white-space: nowrap;
+  cursor: help;
+}
+
+.cap-meter-pill.over-cap {
+  border-color: rgba(251, 191, 36, 0.6);
+  background: rgba(251, 191, 36, 0.14);
+  color: var(--accent-secondary);
+}
+
+.bench13-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 950;
+  background: rgba(4, 10, 14, 0.82);
+  backdrop-filter: blur(8px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+
+.bench13-modal.hidden {
+  display: none;
+}
+
+.bench13-card {
+  width: min(1040px, 95vw);
+  max-height: 88vh;
+  background: var(--bg-1, #0b141a);
+  border: 1px solid var(--accent-primary, #38bdf8);
+  border-radius: 12px;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.72);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.bench13-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 18px;
+  background: var(--bg-0, #060c0f);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.bench13-kicker {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  color: var(--accent-primary);
+}
+
+.bench13-title {
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--fg-0);
+  margin-top: 2px;
+}
+
+.bench13-body {
+  padding: 14px 18px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.bench13-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 8px;
+}
+
+.bench13-kpi {
+  background: var(--bg-2);
+  border: 1px solid var(--border-hairline);
+  border-radius: 7px;
+  padding: 8px 10px;
+}
+
+.bench13-kpi-lbl {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  color: var(--fg-muted);
+}
+
+.bench13-kpi-val {
+  font-family: var(--font-mono);
+  font-size: 16px;
+  font-weight: 800;
+  margin-top: 2px;
+  color: var(--fg-0);
+}
+
+.bench13-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.bench13-table th {
+  text-align: left;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border-subtle);
+  color: var(--fg-muted);
+  font-size: 10px;
+}
+
+.bench13-table td {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border-hairline);
+}
+
+.bench13-bar-track {
+  width: 130px;
+  height: 10px;
+  background: var(--bg-0);
+  border-radius: 4px;
+  overflow: hidden;
+  position: relative;
+}
+
+.bench13-bar-fill {
+  height: 100%;
+  border-radius: 4px;
+}

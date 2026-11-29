@@ -548,6 +548,7 @@ interface EvalResult {
   compRatePct: number;
   intRatePct: number;
   rushYpc: number;
+  meanYacYds: number;
   trenchNetYds: number;
 }
 
@@ -570,7 +571,7 @@ function evaluateDesignPoint(engine: All22KinematicEngine, dp: DesignPoint, seed
           { id: 'PIN_PULL', bucket: 'SHORT_RUN' },
         ];
 
-  const REPS = 6; // 6 x 5 plays x 13 fronts = 390 snaps/design -> 3,120 HIGH vs 3,120 LOW snaps per main effect!
+  const REPS = 10; // Fast engine allows 10 reps/cell -> 5,200 HIGH vs 5,200 LOW snaps per main effect!
   const playBuckets: Record<string, 'OPEN' | 'PASS_3RD' | 'SHORT_RUN'> = {};
   const pools: Record<string, Record<string, CompactOutcome[]>> = {};
   const payoff: number[][] = [];
@@ -582,6 +583,8 @@ function evaluateDesignPoint(engine: All22KinematicEngine, dp: DesignPoint, seed
   let pressures = 0;
   let comps = 0;
   let ints = 0;
+  let yacSum = 0;
+  let yacCnt = 0;
   let runSnaps = 0;
   let runYdsSum = 0;
   let trenchSum = 0;
@@ -596,19 +599,51 @@ function evaluateDesignPoint(engine: All22KinematicEngine, dp: DesignPoint, seed
       for (let r = 0; r < REPS; r++) {
         const off = buildOffensePlay(dp, ps.id);
         const def = buildAnyDefense(defId);
-        const traj = engine.simulatePlay([...off, ...def], 0.65);
-        const c = compress(traj);
+        const fast = engine.simulatePlayFast([...off, ...def], 0.65, { down: 1, distance: 10, yardLineToGoal: 65 });
+        const rCode = fast.intercepted
+          ? 'INT'
+          : fast.sack
+          ? 'S'
+          : fast.terminationReason === 'INCOMPLETE'
+          ? 'I'
+          : fast.terminationReason === 'FUMBLE_LOST'
+          ? 'FL'
+          : fast.touchdown
+          ? 'TD'
+          : fast.terminationReason === 'OUT_OF_BOUNDS'
+          ? 'OOB'
+          : fast.completed
+          ? 'C'
+          : 'T';
+        const isPass = fast.completed || fast.intercepted || fast.sack || fast.terminationReason === 'INCOMPLETE';
+        const c: CompactOutcome = {
+          y: +(Math.round(fast.yards * 2) / 2).toFixed(1),
+          e: +fast.epa.toFixed(3),
+          r: rCode,
+          p: isPass ? 1 : 0,
+          qr: !isPass && fast.scrambled ? 1 : 0,
+          sec: +fast.timeSec.toFixed(1),
+          minPkt: fast.minPocketIntegrity,
+          trenchYds: fast.olEngagedRate,
+          ttt: fast.timeToThrowSec,
+        };
         cell.push(c);
         cellEpa += c.e;
         epaSum += c.e;
         totalSnaps++;
         trenchSum += c.trenchYds;
-        if (c.p === 1) {
+        if (isPass) {
           passSnaps++;
-          if (c.r === 'S') sacks++;
-          if (c.r === 'S' || c.minPkt < 45) pressures++;
-          if (c.r === 'C' || c.r === 'TD') comps++;
-          if (c.r === 'INT') ints++;
+          if (fast.sack) sacks++;
+          if (fast.pressured) pressures++;
+          if (fast.completed) {
+            comps++;
+            if (fast.yacYards !== null) {
+              yacSum += fast.yacYards;
+              yacCnt++;
+            }
+          }
+          if (fast.intercepted) ints++;
         } else {
           runSnaps++;
           runYdsSum += c.y;
@@ -642,6 +677,7 @@ function evaluateDesignPoint(engine: All22KinematicEngine, dp: DesignPoint, seed
     compRatePct: passSnaps > 0 ? +((comps / passSnaps) * 100).toFixed(1) : 0,
     intRatePct: passSnaps > 0 ? +((ints / passSnaps) * 100).toFixed(1) : 0,
     rushYpc: runSnaps > 0 ? +(runYdsSum / runSnaps).toFixed(2) : 0,
+    meanYacYds: yacCnt > 0 ? +(yacSum / yacCnt).toFixed(2) : 0,
     trenchNetYds: +(trenchSum / totalSnaps).toFixed(2),
   };
 }
@@ -699,6 +735,7 @@ function main() {
     const deltaPress = +(avg(hi, (r) => r.pressRatePct) - avg(lo, (r) => r.pressRatePct)).toFixed(2);
     const deltaComp = +(avg(hi, (r) => r.compRatePct) - avg(lo, (r) => r.compRatePct)).toFixed(2);
     const deltaRush = +(avg(hi, (r) => r.rushYpc) - avg(lo, (r) => r.rushYpc)).toFixed(2);
+    const deltaYac = +(avg(hi, (r) => r.meanYacYds) - avg(lo, (r) => r.meanYacYds)).toFixed(2);
     const deltaTrench = +(avg(hi, (r) => r.trenchNetYds) - avg(lo, (r) => r.trenchNetYds)).toFixed(2);
 
     // Exact orthogonal Sum of Squares for main effect g: N * (effect / 2)^2
@@ -717,7 +754,7 @@ function main() {
       deltaPf,
       deltaEpa,
       deltaNash,
-      physics: { deltaSack, deltaPress, deltaComp, deltaRush, deltaTrench },
+      physics: { deltaSack, deltaPress, deltaComp, deltaRush, deltaYac, deltaTrench },
     };
 
     console.log(
@@ -725,7 +762,7 @@ function main() {
         `ΔWins=${deltaWins >= 0 ? '+' : ''}${deltaWins.toFixed(2).padStart(5)} | ` +
         `Wins/$10M=${winsPer10M >= 0 ? '+' : ''}${winsPer10M.toFixed(2).padStart(5)} | ` +
         `WinVar=${varSharePct.toFixed(1).padStart(5)}% | ` +
-        `ΔSack=${deltaSack >= 0 ? '+' : ''}${deltaSack.toFixed(1)}% | ΔPress=${deltaPress >= 0 ? '+' : ''}${deltaPress.toFixed(1)}% | ΔRush=${deltaRush >= 0 ? '+' : ''}${deltaRush.toFixed(2)}y`
+        `ΔSack=${deltaSack >= 0 ? '+' : ''}${deltaSack.toFixed(1)}% | ΔPress=${deltaPress >= 0 ? '+' : ''}${deltaPress.toFixed(1)}% | ΔYAC=${deltaYac >= 0 ? '+' : ''}${deltaYac.toFixed(2)}y | ΔRush=${deltaRush >= 0 ? '+' : ''}${deltaRush.toFixed(2)}y`
     );
   }
 

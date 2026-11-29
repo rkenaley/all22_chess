@@ -536,8 +536,8 @@ function buildPlaysForPortfolio(p: PortfolioSpec): PlayRunner[] {
       if (side === 'LEFT') {
         off = mirrorOffenseHorizontally(off);
       }
-      const snapAgent = off.find((a) => a.isSnapRecipient);
-      const qb2TookSnap = snapAgent ? snapAgent.id === 'RB' : side === 'RIGHT';
+      // Track which split-gun QB actually took the snap/contact after mirror symmetry
+      const qb2TookSnap = side === 'RIGHT';
       return { off, qb2TookSnap };
     },
   }));
@@ -991,8 +991,8 @@ function evaluateMarginalCapShifts(engine: All22KinematicEngine) {
         for (let r = 0; r < REPS; r++) {
           const off = applyTierToOffense(buildBaselinePlay(prof, pid), tier, false);
           const def = buildAnyDefense(defId);
-          const traj = engine.simulatePlay([...off, ...def], 0.65);
-          epaSum += traj[traj.length - 1].expectedEpa ?? 0;
+          const fast = engine.simulatePlayFast([...off, ...def], 0.65, { down: 1, distance: 10, yardLineToGoal: 65 });
+          epaSum += fast.epa;
           cnt++;
         }
       }
@@ -1044,11 +1044,37 @@ function main() {
         for (let r = 0; r < REPS; r++) {
           const def = buildAnyDefense(frontId);
           const { off, qb2TookSnap } = pl.build(def, r);
-          const fCtx: SimFieldContext | undefined = port.memoryContext
-            ? { defensiveMemory: port.memoryContext }
-            : undefined;
-          const traj = engine.simulatePlay([...off, ...def], 0.65, fCtx);
-          const comp = compressOutcome(traj, qb2TookSnap);
+          const fCtx: SimFieldContext = port.memoryContext
+            ? { down: 1, distance: 10, yardLineToGoal: 65, defensiveMemory: port.memoryContext }
+            : { down: 1, distance: 10, yardLineToGoal: 65 };
+          const fast = engine.simulatePlayFast([...off, ...def], 0.65, fCtx);
+          const rCode = fast.intercepted
+            ? 'INT'
+            : fast.sack
+            ? 'S'
+            : fast.terminationReason === 'INCOMPLETE'
+            ? 'I'
+            : fast.terminationReason === 'FUMBLE_LOST'
+            ? 'FL'
+            : fast.terminationReason === 'FUMBLE_RECOVERED'
+            ? 'FR'
+            : fast.touchdown
+            ? 'TD'
+            : fast.terminationReason === 'OUT_OF_BOUNDS'
+            ? 'OOB'
+            : fast.completed
+            ? 'C'
+            : 'T';
+          const isPass = fast.completed || fast.intercepted || fast.sack || fast.terminationReason === 'INCOMPLETE';
+          const comp: CompactOutcome = {
+            y: +(Math.round(fast.yards * 2) / 2).toFixed(1),
+            e: +fast.epa.toFixed(3),
+            r: rCode,
+            p: isPass ? 1 : 0,
+            qr: !isPass && (fast.scrambled || port.isDualQbOnField) ? 1 : 0,
+            q2: qb2TookSnap ? 1 : 0,
+            sec: +fast.timeSec.toFixed(1),
+          };
           cell.push(comp);
           cellEpa += comp.e;
         }

@@ -51,6 +51,7 @@
         </div>
 
         <button id="btn-monte-carlo" class="btn btn-xs btn-gold" data-tip-key="mc-batch">⚡ MC <span id="mc-sample-label">(N=100)</span></button>
+        <button id="btn-bench-13" class="btn btn-xs btn-emerald" data-tip-title="13-Front Fast Audit (simulatePlayFast)" data-tip-body="Benchmarks your current (or custom-drawn) play across all 13 NFL &amp; Adaptive Counter fronts (Spy, Calvin Bracket, Wide-9, Double Edge Spy) in ~0.4s and grades cap efficiency.">🎯 13-FRONT</button>
       </div>
 
       <div class="topbar-right">
@@ -277,6 +278,7 @@
             <button class="btn btn-xs" data-prot-macro="PIN_AND_PULL">PIN &amp; PULL</button>
           </div>
           <div class="audible-group">
+            <span id="cap-meter-pill" class="cap-meter-pill" data-tip-title="Implied Positional Cap Meter ($275M NFL Cap)" data-tip-body="Live cap cost estimated from your 11 offensive &amp; 11 defensive player ratings.">OFF $148M (54%)</span>
             <span id="personnel-badge" class="personnel-pill">11 PERS</span>
             <span id="legality-pill" class="legality-pill" data-tip-key="legality-pill">LEGAL: 7 LOS</span>
           </div>
@@ -387,6 +389,23 @@
           </div>
         </div>
       </aside>
+    </div>
+
+    <!-- 13-FRONT PLAY BENCHMARK & CAP EFFICIENCY MODAL -->
+    <div id="bench13-modal" class="bench13-modal hidden" role="dialog" aria-modal="true" aria-label="13-Front Play Benchmark">
+      <div class="bench13-card">
+        <div class="bench13-header">
+          <div>
+            <div class="bench13-kicker">20 HZ FAST ENGINE AUDIT · ALL 13 ADAPTIVE NFL FRONTS</div>
+            <h2 id="bench13-title" class="bench13-title">13-Front Benchmark</h2>
+          </div>
+          <div style="display:flex; gap:8px; align-items:center;">
+            <button id="btn-bench13-rerun" class="btn btn-xs btn-gold">↻ RE-RUN (N=104)</button>
+            <button id="btn-bench13-close" class="btn btn-xs">✕ CLOSE</button>
+          </div>
+        </div>
+        <div id="bench13-body" class="bench13-body"></div>
+      </div>
     </div>
 
     <script type="module" src="./src/main.ts"></script>

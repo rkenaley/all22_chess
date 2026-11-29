@@ -30,6 +30,7 @@
     "src/tooltips.ts",
     "src/player_inspector.ts",
     "src/chiral_playbook_presets.ts",
+    "src/cap_and_bench_studio.ts",
     "src/presentation.ts",
     "src/route_presets.ts",
     "src/canonical_baselines.ts",

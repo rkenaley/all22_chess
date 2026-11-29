@@ -30,7 +30,9 @@
     "simulate:season": "npx tsx src/simulate_4down_season.ts",
     "analyze:sequencing": "npx tsx src/analyze_play_sequencing_memory.ts",
     "analyze:pareto60": "npx tsx src/analyze_pareto_60pct_cap.ts",
-    "analyze:components": "npx tsx src/analyze_win_components_5groups.ts"
+    "analyze:components": "npx tsx src/analyze_win_components_5groups.ts",
+    "analyze:defpareto": "npx tsx src/analyze_defense_pareto_and_cap_split.ts",
+    "analyze:stateful": "npx tsx src/analyze_stateful_4down_drives.ts"
   },
   "devDependencies": {
     "@types/node": "^26.6.5",

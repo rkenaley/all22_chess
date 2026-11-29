@@ -3306,7 +3306,7 @@ export class All22KinematicEngine {
         // Calibrated to empirical NFL pocket sustain (~2.35s base pass / ~1.18s run)
         // driven by defender power/finesse/awareness vs blocker sustain & double-team mass
         // ---------------------------------------------------------------------
-        const rawBaseShedTime = isPassBlock ? 1.06 : 1.18;
+        const rawBaseShedTime = isPassBlock ? 1.14 : 1.18;
         const baseShedTime =
           isQbBlocker && isDlOrEdgeDef
             ? 0.16
@@ -3314,17 +3314,17 @@ export class All22KinematicEngine {
             ? 0.32
             : rawBaseShedTime;
         const leverageAccel = Math.max(
-          isPassBlock ? 0.32 : 0.38,
-          1.0 - Math.max(0, def.leverageScore) * (isPassBlock ? 0.65 : 0.60)
+          isPassBlock ? 0.37 : 0.38,
+          1.0 - Math.max(0, def.leverageScore) * (isPassBlock ? 0.60 : 0.60)
         );
         const defShedSkill = isPassBlock
           ? def.ratings.finesse
           : def.ratings.power * 0.45 + def.ratings.finesse * 0.35 + def.ratings.awareness * 0.20;
         const blkSustainMod = isPassBlock
-          ? 0
+          ? ((effBlockPwr * 0.4 + blk.ratings.finesse * 0.6 - 84) / 100) * 0.16
           : ((effBlockPwr * 0.6 + blk.ratings.finesse * 0.4 - 84) / 100) * 0.25;
         const shedDurationThreshold = Math.max(
-          isQbBlocker ? 0.14 : isPassBlock ? 0.45 : 0.52,
+          isQbBlocker ? 0.14 : isPassBlock ? 0.50 : 0.52,
           (baseShedTime + ((100 - defShedSkill) / 100) * (isPassBlock ? 0.56 : 0.40) + blkSustainMod) *
             leverageAccel
         );
@@ -3658,17 +3658,17 @@ export class All22KinematicEngine {
           fieldContext?.yardLineToGoal !== undefined && fieldContext.yardLineToGoal <= 7.0;
         const airDepth = Math.max(0, targetRec.y);
         const depthCompPenalty =
-          Math.max(0, (airDepth - 5.2) * 0.0102) +
-          Math.max(0, (airDepth - 14.0) * 0.009);
+          Math.max(0, (airDepth - 5.4) * 0.0090) +
+          Math.max(0, (airDepth - 14.5) * 0.0085);
         const doubleCovPenalty = secondDbDist < 2.0 ? 0.095 : secondDbDist < 3.1 ? 0.040 : 0.0;
         const zoneTrafficPenalty = !isManPrimary && secondDbDist < 4.5 && airDepth >= 6.0 ? 0.012 : 0.0;
         // BDB 2027 conditional on separation shows Man lowers comp% primarily via tighter separation (2.62y vs 4.24y),
         // with a realistic trail-contest PBU effect when hip-to-hip.
-        const manPbuBase = Math.max(0.012, Math.min(0.058, 0.078 - minDbDist * 0.015));
+        const manPbuBase = Math.max(0.005, Math.min(0.025, 0.036 - minDbDist * 0.009));
         const manPbuPenalty = isManPrimary ? (isPressured ? manPbuBase * 0.65 : manPbuBase) : 0.0;
         const goalLineCompPenalty = isGoalLineCompressed ? 0.045 : 0.0;
         const rawProb =
-          1.0 / (1.0 + Math.exp(-0.82 * (minDbDist - 1.46))) -
+          1.0 / (1.0 + Math.exp(-0.82 * (minDbDist - 1.38))) -
           depthCompPenalty -
           doubleCovPenalty -
           zoneTrafficPenalty -
@@ -4616,14 +4616,14 @@ export class All22KinematicEngine {
           ? awScale * 0.045
           : awScale * 0.025;
         const imminentEscapeChance = isPA
-          ? Math.max(0.06, (hasQuickOutlet ? awScale * 0.22 : awScale * 0.13) + mobilityEscapeBonus)
+          ? Math.max(0.08, (hasQuickOutlet ? awScale * 0.24 : awScale * 0.14) + mobilityEscapeBonus)
           : isGoalLine
           ? awScale * 0.18
           : isBlitzLook
           ? hasQuickOutlet
-            ? awScale * 0.28
-            : awScale * 0.14
-          : Math.max(0.04, awScale * 0.07 + mobilityEscapeBonus);
+            ? awScale * 0.30
+            : awScale * 0.16
+          : Math.max(0.06, awScale * 0.12 + mobilityEscapeBonus);
         const throwRoll = noiseAmp > 0 ? Math.random() : 0.5;
 
         if (imminentSack && throwRoll >= imminentEscapeChance) {

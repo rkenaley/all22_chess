@@ -24,6 +24,10 @@ import {
   auditPlayLegality,
 } from './chiral_playbook_presets';
 import {
+  computeImpliedRosterCap,
+  runThirteenFrontPlayBenchmark,
+} from './cap_and_bench_studio';
+import {
   HYDRA_2027_TEAM_ENTRY,
   HYDRA_2027_PLAYBOOK,
   ADAPTIVE_COUNTER_DEF_FRONTS,
@@ -2264,6 +2268,18 @@ class All22WorkstationApp {
       }
     }
 
+    // Live Implied Positional Cap Meter ($275M NFL Cap)
+    const capEl = document.getElementById('cap-meter-pill');
+    if (capEl) {
+      const cap = computeImpliedRosterCap(this.agents);
+      capEl.textContent = `OFF $${cap.offCapM.toFixed(0)}M (${cap.offCapPct.toFixed(0)}%) · ${cap.archetypeTag}`;
+      capEl.classList.toggle('over-cap', cap.offCapPct > 62.5);
+      capEl.dataset.tipTitle = `Implied Cap ($275M): OFF $${cap.offCapM}M (${cap.offCapPct}%) · DEF $${cap.defCapM}M (${cap.defCapPct}%)`;
+      capEl.dataset.tipBody =
+        `OFF: QB $${cap.offBreakdown.qbM}M · OL $${cap.offBreakdown.olM}M · WR $${cap.offBreakdown.wrM}M · TE $${cap.offBreakdown.teM}M · RB $${cap.offBreakdown.rbM}M. ` +
+        `DEF: EDGE $${cap.defBreakdown.edgeM}M · IDL $${cap.defBreakdown.idlM}M · LB $${cap.defBreakdown.lbM}M · DB $${cap.defBreakdown.dbM}M.`;
+    }
+
     // Populate switchable OFF / DEF / ALL assignment matrix
     const tbody = document.getElementById('assignment-matrix-body')!;
     tbody.innerHTML = '';
@@ -2503,6 +2519,20 @@ class All22WorkstationApp {
     });
     document.getElementById('btn-monte-carlo')!.addEventListener('click', () => {
       this.runMonteCarloBatch(100);
+    });
+    document.getElementById('btn-bench-13')?.addEventListener('click', () => {
+      this.openThirteenFrontBenchmarkModal();
+    });
+    document.getElementById('btn-bench13-rerun')?.addEventListener('click', () => {
+      this.openThirteenFrontBenchmarkModal();
+    });
+    document.getElementById('btn-bench13-close')?.addEventListener('click', () => {
+      document.getElementById('bench13-modal')?.classList.add('hidden');
+    });
+    document.getElementById('bench13-modal')?.addEventListener('click', (e) => {
+      if (e.target === e.currentTarget) {
+        (e.currentTarget as HTMLElement).classList.add('hidden');
+      }
     });
 
     // Zoom & Pan Camera Controls
@@ -3324,6 +3354,126 @@ class All22WorkstationApp {
 
     this.drawCurrentFrame();
     this.syncInspectorAndMatrix();
+  }
+
+  private openThirteenFrontBenchmarkModal(): void {
+    const modal = document.getElementById('bench13-modal');
+    const titleEl = document.getElementById('bench13-title');
+    const bodyEl = document.getElementById('bench13-body');
+    if (!modal || !titleEl || !bodyEl) return;
+
+    const curPreset = this.presets.find((p) => p.id === this.activePresetId);
+    const playName =
+      (document.getElementById('custom-play-name') as HTMLInputElement | null)?.value?.trim() ||
+      curPreset?.name ||
+      'Active Play';
+    const offOnly = this.agents.filter((a) => a.side === 'OFF');
+    const fCtx = this.getActiveFieldContext();
+
+    const res = runThirteenFrontPlayBenchmark(
+      this.engine,
+      playName,
+      offOnly,
+      (frontId) => {
+        const defs = this.createDefenseFront(frontId);
+        this.applyTeamPersonnel(defs);
+        return defs;
+      },
+      fCtx,
+      8
+    );
+
+    titleEl.textContent = `${res.playName} — Grade ${res.grade} (${res.totalSnaps} snaps in ${res.elapsedMs}ms)`;
+
+    const gradeColor =
+      res.grade === 'S' || res.grade === 'A'
+        ? 'var(--accent-Positive)'
+        : res.grade === 'B'
+        ? 'var(--accent-primary)'
+        : res.grade === 'C'
+        ? 'var(--accent-secondary)'
+        : 'var(--accent-danger)';
+
+    const cap = res.capReport;
+    bodyEl.innerHTML = `
+      <div class="bench13-kpi-grid">
+        <div class="bench13-kpi">
+          <div class="bench13-kpi-lbl">13-FRONT MEAN EPA</div>
+          <div class="bench13-kpi-val" style="color:${res.meanEpa >= 0 ? 'var(--accent-Positive)' : 'var(--accent-danger)'};">${res.meanEpa >= 0 ? '+' : ''}${res.meanEpa.toFixed(3)}</div>
+        </div>
+        <div class="bench13-kpi">
+          <div class="bench13-kpi-lbl">WORST COUNTER FLOOR</div>
+          <div class="bench13-kpi-val" style="color:${res.worstCounterEpa >= 0 ? 'var(--accent-Positive)' : 'var(--accent-danger)'};">${res.worstCounterEpa >= 0 ? '+' : ''}${res.worstCounterEpa.toFixed(3)}</div>
+        </div>
+        <div class="bench13-kpi">
+          <div class="bench13-kpi-lbl">MEAN YDS / SUCC%</div>
+          <div class="bench13-kpi-val">${res.meanYds >= 0 ? '+' : ''}${res.meanYds.toFixed(1)}y · ${res.successPct}%</div>
+        </div>
+        <div class="bench13-kpi">
+          <div class="bench13-kpi-lbl">IMPLIED OFF CAP</div>
+          <div class="bench13-kpi-val" style="color:var(--accent-primary);">$${cap.offCapM}M (${cap.offCapPct}%)</div>
+        </div>
+        <div class="bench13-kpi">
+          <div class="bench13-kpi-lbl">PLAYBOOK GRADE</div>
+          <div class="bench13-kpi-val" style="color:${gradeColor};">${res.grade} · ${cap.archetypeTag}</div>
+        </div>
+      </div>
+      <div style="font-family:var(--font-mono); font-size:10.5px; color:var(--fg-1); background:var(--bg-0); padding:7px 10px; border-radius:6px; border:1px solid var(--border-hairline);">
+        CAP SPLIT ($275M): QB $${cap.offBreakdown.qbM}M · OL $${cap.offBreakdown.olM}M · WR $${cap.offBreakdown.wrM}M · TE $${cap.offBreakdown.teM}M · RB $${cap.offBreakdown.rbM}M
+        &nbsp;|&nbsp; BEST: <strong style="color:var(--accent-Positive);">${res.bestFront.label}</strong> (${res.bestFront.meanEpa >= 0 ? '+' : ''}${res.bestFront.meanEpa.toFixed(3)})
+        &nbsp;|&nbsp; WORST: <strong style="color:var(--accent-danger);">${res.worstFront.label}</strong> (${res.worstFront.meanEpa >= 0 ? '+' : ''}${res.worstFront.meanEpa.toFixed(3)})
+      </div>
+      <table class="bench13-table">
+        <thead>
+          <tr>
+            <th>DEFENSIVE FRONT</th>
+            <th>EPA / PLAY</th>
+            <th>VISUAL</th>
+            <th>YDS</th>
+            <th>SUCC%</th>
+            <th>COMP%</th>
+            <th>SACK%</th>
+            <th>ACTION</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${res.rows
+            .map((row) => {
+              const barPct = Math.min(100, Math.max(4, Math.abs(row.meanEpa) * 115));
+              const col = row.meanEpa >= 0.15 ? '#10b981' : row.meanEpa >= 0 ? '#38bdf8' : '#fb7185';
+              const tag = row.isAdaptiveCounter
+                ? `<span class="sit-badge" style="color:var(--accent-secondary); border-color:rgba(251,191,36,0.45); margin-right:5px;">CTR</span>`
+                : '';
+              return `
+                <tr>
+                  <td>${tag}${row.label}</td>
+                  <td style="color:${col}; font-weight:800;">${row.meanEpa >= 0 ? '+' : ''}${row.meanEpa.toFixed(3)}</td>
+                  <td><div class="bench13-bar-track"><div class="bench13-bar-fill" style="width:${barPct.toFixed(0)}%; background:${col};"></div></div></td>
+                  <td>${row.meanYds >= 0 ? '+' : ''}${row.meanYds.toFixed(1)}y</td>
+                  <td>${row.successPct}%</td>
+                  <td>${row.compPct !== null ? `${row.compPct}%` : '—'}</td>
+                  <td>${row.sackPct}%</td>
+                  <td><button class="btn btn-xs" data-load-bench-front="${row.frontId}">LOAD FRONT</button></td>
+                </tr>`;
+            })
+            .join('')}
+        </tbody>
+      </table>
+    `;
+
+    bodyEl.querySelectorAll('[data-load-bench-front]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const fid = (btn as HTMLElement).dataset.loadBenchFront!;
+        const defSel = document.getElementById('def-call-select') as HTMLSelectElement | null;
+        if (defSel) {
+          defSel.value = fid;
+          defSel.dispatchEvent(new Event('change'));
+        }
+        modal.classList.add('hidden');
+      });
+    });
+
+    modal.classList.remove('hidden');
   }
 
   private play(): void {
