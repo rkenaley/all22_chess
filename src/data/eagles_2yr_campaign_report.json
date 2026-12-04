@@ -1,0 +1,904 @@
+{
+  "generatedAt": "2026-12-04T20:03:34.239Z",
+  "repsPerCell": 10,
+  "drivesPerSeason": 110,
+  "campaignsSimulated": 500,
+  "startingContext2026To2027": {
+    "cap2026M": 301.2,
+    "cap2027ProjM": 325,
+    "cap2028ProjM": 345,
+    "priorMoves": [
+      "A.J. Brown traded to NE (DeVonta Smith ascends to WR1; 2026-27 dead cap absorbed)",
+      "Jordan Davis traded to JAX (Nov 2026) -> extra 2027 1st-round pick (2x 2027 1sts)",
+      "Cam Jurgens traded to BAL (Nov 2026) -> Drew Kendall (C) & Tyler Steen (RG)",
+      "Quinyon Mitchell + Cooper DeJean rookie-scale DB contracts enable elite DB coverage at ~$25M total DB cap",
+      "Jalen Carter enters $35M+ APY extension window in 2027-2028 alongside Jalen Hurts $42.1M 2027 cap hit"
+    ]
+  },
+  "dynastySummaries": [
+    {
+      "timelineId": "T1_STATUS_QUO_CONV11",
+      "timelineName": "Timeline A · Status Quo Static Conv-11",
+      "shortLabel": "T1 Status Quo",
+      "yr2027": {
+        "avgWins": 6.43,
+        "playoffPct": 9.2,
+        "sbPct": 0,
+        "pfG": 19.6,
+        "paG": 23.1,
+        "diffG": -3.5,
+        "qb1HealthyG": 15.6,
+        "ptsPerDrive": 2.86,
+        "playoffNashEpa": -0.0532
+      },
+      "yr2028": {
+        "avgWins": 7.43,
+        "playoffPct": 22.4,
+        "sbPct": 0,
+        "pfG": 20.6,
+        "paG": 22.3,
+        "diffG": -1.7,
+        "qb1HealthyG": 15.5,
+        "ptsPerDrive": 2.17,
+        "playoffNashEpa": -0.2992
+      },
+      "combined2Yr": {
+        "total2YrWins": 13.86,
+        "atLeastOneSbPct": 0,
+        "backToBackSbPct": 0,
+        "bothPlayoffsPct": 3,
+        "avgNetDiffG": -2.6
+      }
+    },
+    {
+      "timelineId": "T2_TRENCH_HYBRID_SUPERDL",
+      "timelineName": "Timeline B · Trench-Monster + 1-Roster 2-QB Hybrid",
+      "shortLabel": "T2 Trench+Hyb",
+      "yr2027": {
+        "avgWins": 12.26,
+        "playoffPct": 96.8,
+        "sbPct": 8.4,
+        "pfG": 28.6,
+        "paG": 22,
+        "diffG": 6.6,
+        "qb1HealthyG": 15.5,
+        "ptsPerDrive": 4.64,
+        "playoffNashEpa": 0.4035
+      },
+      "yr2028": {
+        "avgWins": 13.74,
+        "playoffPct": 99.4,
+        "sbPct": 17.4,
+        "pfG": 29.5,
+        "paG": 19.8,
+        "diffG": 9.7,
+        "qb1HealthyG": 15.7,
+        "ptsPerDrive": 5.07,
+        "playoffNashEpa": 0.21
+      },
+      "combined2Yr": {
+        "total2YrWins": 26,
+        "atLeastOneSbPct": 24.6,
+        "backToBackSbPct": 1.2,
+        "bothPlayoffsPct": 96.2,
+        "avgNetDiffG": 8.1
+      }
+    },
+    {
+      "timelineId": "T3_DEEP_WR_DPI_HUNTER",
+      "timelineName": "Timeline C · Alpha-WR DPI Hunter + OL Floor",
+      "shortLabel": "T3 DPI Hunter",
+      "yr2027": {
+        "avgWins": 10.98,
+        "playoffPct": 83.8,
+        "sbPct": 1.8,
+        "pfG": 28,
+        "paG": 23.9,
+        "diffG": 4,
+        "qb1HealthyG": 15.7,
+        "ptsPerDrive": 4.47,
+        "playoffNashEpa": 0.3363
+      },
+      "yr2028": {
+        "avgWins": 10.93,
+        "playoffPct": 82.4,
+        "sbPct": 3.2,
+        "pfG": 26.9,
+        "paG": 22.9,
+        "diffG": 4,
+        "qb1HealthyG": 16.1,
+        "ptsPerDrive": 4.05,
+        "playoffNashEpa": 0.3775
+      },
+      "combined2Yr": {
+        "total2YrWins": 21.91,
+        "atLeastOneSbPct": 4.8,
+        "backToBackSbPct": 0.2,
+        "bothPlayoffsPct": 68.8,
+        "avgNetDiffG": 4
+      }
+    },
+    {
+      "timelineId": "T4_POST_HURTS_2QB_RESET",
+      "timelineName": "Timeline D · 2027 Trench -> 2028 Post-Hurts $18M 2-QB",
+      "shortLabel": "T4 Post-Hurts",
+      "yr2027": {
+        "avgWins": 12.6,
+        "playoffPct": 96.8,
+        "sbPct": 11.4,
+        "pfG": 29.2,
+        "paG": 21.8,
+        "diffG": 7.3,
+        "qb1HealthyG": 15.9,
+        "ptsPerDrive": 5.1,
+        "playoffNashEpa": 0.3377
+      },
+      "yr2028": {
+        "avgWins": 13.97,
+        "playoffPct": 99.8,
+        "sbPct": 29.4,
+        "pfG": 29.3,
+        "paG": 19.1,
+        "diffG": 10.2,
+        "qb1HealthyG": 15.6,
+        "ptsPerDrive": 4.9,
+        "playoffNashEpa": 0.3163
+      },
+      "combined2Yr": {
+        "total2YrWins": 26.57,
+        "atLeastOneSbPct": 37.6,
+        "backToBackSbPct": 3.2,
+        "bothPlayoffsPct": 96.6,
+        "avgNetDiffG": 8.8
+      }
+    }
+  ],
+  "seasonReports": [
+    {
+      "timelineId": "T1_STATUS_QUO_CONV11",
+      "timelineName": "Timeline A · Status Quo Static Conv-11",
+      "shortLabel": "T1 Status Quo",
+      "year": 2027,
+      "nflCapM": 325,
+      "cap": {
+        "offCapM": 202,
+        "defCapM": 123,
+        "offPct": 62.2,
+        "defPct": 37.8,
+        "qbM": 48,
+        "olM": 64,
+        "wrM": 52,
+        "teM": 22,
+        "rbM": 16,
+        "edgeM": 30,
+        "idlM": 34,
+        "lbM": 18,
+        "dbM": 41
+      },
+      "scheme": "CONV_11",
+      "usesTwoQbHybrid3rdDown": false,
+      "qb1Label": "Jalen Hurts ($42.1M, Static Pocket Role)",
+      "qb2Label": "Tanner McKee / Cheap Vet ($6M)",
+      "keyMoves": [
+        "Lane Johnson plays final 2027 season ($25M); 2027 1st #1 spent on WR2, 1st #2 (JAX) on DB",
+        "Keep Hurts ($42.1M), aging Goedert, and Saquon ($16M) in rigid Conv-11 spread"
+      ],
+      "ratingsSummary": {
+        "qb1FinSpd": "86/87",
+        "olBlock": 87,
+        "wr1FinAwr": "92/91",
+        "teBlock": 82,
+        "edgePwrFin": "85/85",
+        "idlPwrFin": "91/89",
+        "dbFinAwr": "91/90"
+      },
+      "offenseReg": {
+        "nashEpa": 0.1207,
+        "meanRawEpa": 0.078,
+        "sackPct": 1.8,
+        "pressPct": 10.3,
+        "dpiYdsPer100Db": 20.2
+      },
+      "offensePlayoffGauntlet": {
+        "nashEpa": -0.0532,
+        "meanRawEpa": -0.0283,
+        "sackPct": 3.9,
+        "pressPct": 32.7,
+        "dpiYdsPer100Db": 7.5
+      },
+      "statefulDrives": {
+        "drives": 110,
+        "totalPlays": 623,
+        "ptsPerDrive": 2.86,
+        "tdPct": 38.2,
+        "fgPct": 6.4,
+        "puntPct": 31.8,
+        "turnoverPct": 17.3,
+        "todPct": 6.4,
+        "rzTdPct": 87.8,
+        "thirdDownConvPct": 47.7,
+        "dpiCallsPer100Drives": 5.5,
+        "qb1Hits17G": 49.3,
+        "qb2Hits17G": 0
+      },
+      "defenseEval": {
+        "vsAvg": {
+          "nashAllowed": 0.4604,
+          "meanAllowed": 0.171,
+          "pressPct": 18.8,
+          "sackPct": 1.1,
+          "rushYpc": 5.82,
+          "dpiYdsPer100Db": 2.7
+        },
+        "vsPlayoffAlpha": {
+          "nashAllowed": 0.4904,
+          "meanAllowed": 0.2306,
+          "pressPct": 8.9,
+          "sackPct": 1.4,
+          "rushYpc": 6.29,
+          "dpiYdsPer100Db": 31.6
+        }
+      },
+      "monteCarloParams": {
+        "pfHealthy": 19.85,
+        "paHealthy": 23.02,
+        "playoffOffCliffPpg": 2.61,
+        "playoffDefBoostPpg": 0.11,
+        "backupCliffPpg": 5.5
+      }
+    },
+    {
+      "timelineId": "T1_STATUS_QUO_CONV11",
+      "timelineName": "Timeline A · Status Quo Static Conv-11",
+      "shortLabel": "T1 Status Quo",
+      "year": 2028,
+      "nflCapM": 345,
+      "cap": {
+        "offCapM": 221,
+        "defCapM": 124,
+        "offPct": 64.1,
+        "defPct": 35.9,
+        "qbM": 54,
+        "olM": 55,
+        "wrM": 70,
+        "teM": 24,
+        "rbM": 18,
+        "edgeM": 28,
+        "idlM": 42,
+        "lbM": 16,
+        "dbM": 38
+      },
+      "scheme": "CONV_11",
+      "usesTwoQbHybrid3rdDown": false,
+      "qb1Label": "Jalen Hurts ($48M+ Restructured Cap)",
+      "qb2Label": "Pocket Backup ($6M)",
+      "keyMoves": [
+        "Lane Johnson retires leaving OL without blue-chip RT (82 BLK); Jalen Carter megadeal squeezes Def depth to 35.9%",
+        "Over-64% offensive spend + aging Saquon ($18M) in static Conv-11 produces classic cap-squeeze slump"
+      ],
+      "ratingsSummary": {
+        "qb1FinSpd": "86/85",
+        "olBlock": 82,
+        "wr1FinAwr": "92/91",
+        "teBlock": 80,
+        "edgePwrFin": "84/84",
+        "idlPwrFin": "91/89",
+        "dbFinAwr": "90/89"
+      },
+      "offenseReg": {
+        "nashEpa": 0.3333,
+        "meanRawEpa": -0.0074,
+        "sackPct": 2.9,
+        "pressPct": 19.3,
+        "dpiYdsPer100Db": 0
+      },
+      "offensePlayoffGauntlet": {
+        "nashEpa": -0.2992,
+        "meanRawEpa": -0.2399,
+        "sackPct": 14.4,
+        "pressPct": 56,
+        "dpiYdsPer100Db": 9.4
+      },
+      "statefulDrives": {
+        "drives": 110,
+        "totalPlays": 600,
+        "ptsPerDrive": 2.17,
+        "tdPct": 26.4,
+        "fgPct": 10.9,
+        "puntPct": 46.4,
+        "turnoverPct": 11.8,
+        "todPct": 4.5,
+        "rzTdPct": 71.4,
+        "thirdDownConvPct": 38,
+        "dpiCallsPer100Drives": 5.5,
+        "qb1Hits17G": 57.8,
+        "qb2Hits17G": 0
+      },
+      "defenseEval": {
+        "vsAvg": {
+          "nashAllowed": 0.4233,
+          "meanAllowed": 0.1655,
+          "pressPct": 15.4,
+          "sackPct": 4.1,
+          "rushYpc": 6.06,
+          "dpiYdsPer100Db": 0
+        },
+        "vsPlayoffAlpha": {
+          "nashAllowed": 0.4737,
+          "meanAllowed": 0.1949,
+          "pressPct": 5.5,
+          "sackPct": 1,
+          "rushYpc": 6,
+          "dpiYdsPer100Db": 17
+        }
+      },
+      "monteCarloParams": {
+        "pfHealthy": 21.03,
+        "paHealthy": 22.24,
+        "playoffOffCliffPpg": 6.5,
+        "playoffDefBoostPpg": 0.54,
+        "backupCliffPpg": 5.5
+      }
+    },
+    {
+      "timelineId": "T2_TRENCH_HYBRID_SUPERDL",
+      "timelineName": "Timeline B · Trench-Monster + 1-Roster 2-QB Hybrid",
+      "shortLabel": "T2 Trench+Hyb",
+      "year": 2027,
+      "nflCapM": 325,
+      "cap": {
+        "offCapM": 188,
+        "defCapM": 137,
+        "offPct": 57.8,
+        "defPct": 42.2,
+        "qbM": 47,
+        "olM": 76,
+        "wrM": 34,
+        "teM": 19,
+        "rbM": 12,
+        "edgeM": 52,
+        "idlM": 42,
+        "lbM": 18,
+        "dbM": 25
+      },
+      "scheme": "SHANAHAN_12",
+      "usesTwoQbHybrid3rdDown": true,
+      "qb1Label": "Jalen Hurts ($42.1M, Shan-12 Read-3)",
+      "qb2Label": "Budget Mobile QB2 ($5M, 3rd-Down Chiral Package)",
+      "keyMoves": [
+        "2027 1st #1: Blue-Chip RT (Lane Heir, 93 OL); 1st #2 (JAX): Alpha EDGE1 paired w/ Carter (93 Super-DL)",
+        "2nd: Inline/Seam TE (89 BLK); $5M Mobile QB2 runs Chiral Live-MDP on 3rd/4th & >=4 alongside Shan-12 Read-3",
+        "Exploits Quinyon Mitchell + Cooper DeJean rookie deals ($25M total DB room = 92 DBs + 93 DL at 58/42 split)"
+      ],
+      "ratingsSummary": {
+        "qb1FinSpd": "86/88",
+        "olBlock": 93,
+        "wr1FinAwr": "92/91",
+        "teBlock": 89,
+        "edgePwrFin": "93/93",
+        "idlPwrFin": "94/92",
+        "dbFinAwr": "92/91"
+      },
+      "offenseReg": {
+        "nashEpa": 0.4277,
+        "meanRawEpa": 0.1983,
+        "sackPct": 1.7,
+        "pressPct": 5.8,
+        "dpiYdsPer100Db": 6.5
+      },
+      "offensePlayoffGauntlet": {
+        "nashEpa": 0.4035,
+        "meanRawEpa": 0.1342,
+        "sackPct": 1.5,
+        "pressPct": 15,
+        "dpiYdsPer100Db": 0
+      },
+      "statefulDrives": {
+        "drives": 110,
+        "totalPlays": 748,
+        "ptsPerDrive": 4.64,
+        "tdPct": 62.7,
+        "fgPct": 8.2,
+        "puntPct": 17.3,
+        "turnoverPct": 5.5,
+        "todPct": 6.4,
+        "rzTdPct": 88.1,
+        "thirdDownConvPct": 68.1,
+        "dpiCallsPer100Drives": 0,
+        "qb1Hits17G": 59.5,
+        "qb2Hits17G": 34
+      },
+      "defenseEval": {
+        "vsAvg": {
+          "nashAllowed": 0.3801,
+          "meanAllowed": 0.1288,
+          "pressPct": 35.1,
+          "sackPct": 6.5,
+          "rushYpc": 5.02,
+          "dpiYdsPer100Db": 0
+        },
+        "vsPlayoffAlpha": {
+          "nashAllowed": 0.4104,
+          "meanAllowed": 0.2651,
+          "pressPct": 13.6,
+          "sackPct": 3.1,
+          "rushYpc": 5.45,
+          "dpiYdsPer100Db": 0
+        }
+      },
+      "monteCarloParams": {
+        "pfHealthy": 28.77,
+        "paHealthy": 21.83,
+        "playoffOffCliffPpg": 0.36,
+        "playoffDefBoostPpg": -0.3,
+        "backupCliffPpg": 1.4
+      }
+    },
+    {
+      "timelineId": "T2_TRENCH_HYBRID_SUPERDL",
+      "timelineName": "Timeline B · Trench-Monster + 1-Roster 2-QB Hybrid",
+      "shortLabel": "T2 Trench+Hyb",
+      "year": 2028,
+      "nflCapM": 345,
+      "cap": {
+        "offCapM": 199,
+        "defCapM": 146,
+        "offPct": 57.7,
+        "defPct": 42.3,
+        "qbM": 52,
+        "olM": 81,
+        "wrM": 35,
+        "teM": 21,
+        "rbM": 10,
+        "edgeM": 54,
+        "idlM": 48,
+        "lbM": 16,
+        "dbM": 28
+      },
+      "scheme": "SHANAHAN_12",
+      "usesTwoQbHybrid3rdDown": true,
+      "qb1Label": "Jalen Hurts ($47M, Shan-12 Read-3)",
+      "qb2Label": "Mobile QB2 ($5M, 3rd-Down Chiral Package)",
+      "keyMoves": [
+        "Extend Jalen Carter ($22M Yr1 cap); let aging Saquon walk & draft 2028 2nd RB ($10M RB room vs $18M)",
+        "2028 1st: Interior DT2 next to Carter (94 EDGE / 95 IDL); exercise Quinyon Mitchell 5th-year option"
+      ],
+      "ratingsSummary": {
+        "qb1FinSpd": "86/87",
+        "olBlock": 94,
+        "wr1FinAwr": "92/91",
+        "teBlock": 90,
+        "edgePwrFin": "94/94",
+        "idlPwrFin": "95/93",
+        "dbFinAwr": "93/92"
+      },
+      "offenseReg": {
+        "nashEpa": 0.4108,
+        "meanRawEpa": 0.2431,
+        "sackPct": 2,
+        "pressPct": 6.8,
+        "dpiYdsPer100Db": 3.3
+      },
+      "offensePlayoffGauntlet": {
+        "nashEpa": 0.21,
+        "meanRawEpa": 0.1197,
+        "sackPct": 1.4,
+        "pressPct": 12.5,
+        "dpiYdsPer100Db": 0
+      },
+      "statefulDrives": {
+        "drives": 110,
+        "totalPlays": 763,
+        "ptsPerDrive": 5.07,
+        "tdPct": 70.9,
+        "fgPct": 3.6,
+        "puntPct": 10.9,
+        "turnoverPct": 11.8,
+        "todPct": 2.7,
+        "rzTdPct": 94.2,
+        "thirdDownConvPct": 78.4,
+        "dpiCallsPer100Drives": 1.8,
+        "qb1Hits17G": 42.5,
+        "qb2Hits17G": 30.6
+      },
+      "defenseEval": {
+        "vsAvg": {
+          "nashAllowed": 0.2857,
+          "meanAllowed": 0.0813,
+          "pressPct": 38.9,
+          "sackPct": 7.8,
+          "rushYpc": 4.87,
+          "dpiYdsPer100Db": 0
+        },
+        "vsPlayoffAlpha": {
+          "nashAllowed": 0.2647,
+          "meanAllowed": 0.1292,
+          "pressPct": 20.4,
+          "sackPct": 2.1,
+          "rushYpc": 4.9,
+          "dpiYdsPer100Db": 0
+        }
+      },
+      "monteCarloParams": {
+        "pfHealthy": 29.65,
+        "paHealthy": 19.79,
+        "playoffOffCliffPpg": 3.01,
+        "playoffDefBoostPpg": 1.33,
+        "backupCliffPpg": 1.4
+      }
+    },
+    {
+      "timelineId": "T3_DEEP_WR_DPI_HUNTER",
+      "timelineName": "Timeline C · Alpha-WR DPI Hunter + OL Floor",
+      "shortLabel": "T3 DPI Hunter",
+      "year": 2027,
+      "nflCapM": 325,
+      "cap": {
+        "offCapM": 198,
+        "defCapM": 127,
+        "offPct": 60.9,
+        "defPct": 39.1,
+        "qbM": 43,
+        "olM": 70,
+        "wrM": 58,
+        "teM": 15,
+        "rbM": 12,
+        "edgeM": 44,
+        "idlM": 40,
+        "lbM": 17,
+        "dbM": 26
+      },
+      "scheme": "SHANAHAN_12",
+      "usesTwoQbHybrid3rdDown": false,
+      "qb1Label": "Jalen Hurts ($42.1M, Deep Shots + Read-3)",
+      "qb2Label": "Backup QB ($4M)",
+      "keyMoves": [
+        "2027 1st #1: Alpha 6'3\" X-WR (95 FIN/AWR) opposite DeVonta Smith to maximize H6 Deep-WR & NFL Spot-Foul DPI",
+        "2027 1st #2 (JAX): Starting RT (90 OL floor) so Hurts has time to launch 25y+ go/dagger shots"
+      ],
+      "ratingsSummary": {
+        "qb1FinSpd": "86/88",
+        "olBlock": 90,
+        "wr1FinAwr": "96/95",
+        "teBlock": 83,
+        "edgePwrFin": "89/89",
+        "idlPwrFin": "92/90",
+        "dbFinAwr": "92/91"
+      },
+      "offenseReg": {
+        "nashEpa": 0.4282,
+        "meanRawEpa": 0.2462,
+        "sackPct": 1.1,
+        "pressPct": 7.4,
+        "dpiYdsPer100Db": 13.1
+      },
+      "offensePlayoffGauntlet": {
+        "nashEpa": 0.3363,
+        "meanRawEpa": 0.1413,
+        "sackPct": 2.7,
+        "pressPct": 21.1,
+        "dpiYdsPer100Db": 26.1
+      },
+      "statefulDrives": {
+        "drives": 110,
+        "totalPlays": 701,
+        "ptsPerDrive": 4.47,
+        "tdPct": 60,
+        "fgPct": 9.1,
+        "puntPct": 19.1,
+        "turnoverPct": 9.1,
+        "todPct": 2.7,
+        "rzTdPct": 92.4,
+        "thirdDownConvPct": 53.8,
+        "dpiCallsPer100Drives": 6.4,
+        "qb1Hits17G": 40.8,
+        "qb2Hits17G": 0
+      },
+      "defenseEval": {
+        "vsAvg": {
+          "nashAllowed": 0.4741,
+          "meanAllowed": 0.1838,
+          "pressPct": 20.7,
+          "sackPct": 3.9,
+          "rushYpc": 5.63,
+          "dpiYdsPer100Db": 0
+        },
+        "vsPlayoffAlpha": {
+          "nashAllowed": 0.4673,
+          "meanAllowed": 0.3469,
+          "pressPct": 6.8,
+          "sackPct": 0,
+          "rushYpc": 6.25,
+          "dpiYdsPer100Db": 16.1
+        }
+      },
+      "monteCarloParams": {
+        "pfHealthy": 28.34,
+        "paHealthy": 23.91,
+        "playoffOffCliffPpg": 1.38,
+        "playoffDefBoostPpg": -1.28,
+        "backupCliffPpg": 5.5
+      }
+    },
+    {
+      "timelineId": "T3_DEEP_WR_DPI_HUNTER",
+      "timelineName": "Timeline C · Alpha-WR DPI Hunter + OL Floor",
+      "shortLabel": "T3 DPI Hunter",
+      "year": 2028,
+      "nflCapM": 345,
+      "cap": {
+        "offCapM": 206,
+        "defCapM": 139,
+        "offPct": 59.7,
+        "defPct": 40.3,
+        "qbM": 49,
+        "olM": 73,
+        "wrM": 60,
+        "teM": 14,
+        "rbM": 10,
+        "edgeM": 50,
+        "idlM": 45,
+        "lbM": 16,
+        "dbM": 28
+      },
+      "scheme": "SHANAHAN_12",
+      "usesTwoQbHybrid3rdDown": false,
+      "qb1Label": "Jalen Hurts ($47M, Deep Shots + Read-3)",
+      "qb2Label": "Backup QB ($4M)",
+      "keyMoves": [
+        "Extend Jalen Carter + draft 2028 1st Alpha EDGE (upgrades pass rush to 92 without sacrificing 90 OL or 95 WRs)",
+        "Let expensive aging RB walk to preserve 60/40 Off/Def cap health around Hurts + DeVonta + Alpha X-WR"
+      ],
+      "ratingsSummary": {
+        "qb1FinSpd": "86/87",
+        "olBlock": 90,
+        "wr1FinAwr": "96/95",
+        "teBlock": 86,
+        "edgePwrFin": "92/92",
+        "idlPwrFin": "94/92",
+        "dbFinAwr": "93/92"
+      },
+      "offenseReg": {
+        "nashEpa": 0.4317,
+        "meanRawEpa": 0.1997,
+        "sackPct": 1.2,
+        "pressPct": 5.6,
+        "dpiYdsPer100Db": 35.1
+      },
+      "offensePlayoffGauntlet": {
+        "nashEpa": 0.3775,
+        "meanRawEpa": 0.1132,
+        "sackPct": 3.9,
+        "pressPct": 18.2,
+        "dpiYdsPer100Db": 34.5
+      },
+      "statefulDrives": {
+        "drives": 110,
+        "totalPlays": 707,
+        "ptsPerDrive": 4.05,
+        "tdPct": 55.5,
+        "fgPct": 5.5,
+        "puntPct": 22.7,
+        "turnoverPct": 12.7,
+        "todPct": 3.6,
+        "rzTdPct": 91.8,
+        "thirdDownConvPct": 57.6,
+        "dpiCallsPer100Drives": 3.6,
+        "qb1Hits17G": 22.1,
+        "qb2Hits17G": 0
+      },
+      "defenseEval": {
+        "vsAvg": {
+          "nashAllowed": 0.4967,
+          "meanAllowed": 0.111,
+          "pressPct": 26.9,
+          "sackPct": 4.9,
+          "rushYpc": 5.29,
+          "dpiYdsPer100Db": 0
+        },
+        "vsPlayoffAlpha": {
+          "nashAllowed": 0.4998,
+          "meanAllowed": 0.2887,
+          "pressPct": 16.8,
+          "sackPct": 3.4,
+          "rushYpc": 5.46,
+          "dpiYdsPer100Db": 40.1
+        }
+      },
+      "monteCarloParams": {
+        "pfHealthy": 27.29,
+        "paHealthy": 22.75,
+        "playoffOffCliffPpg": 0.81,
+        "playoffDefBoostPpg": -0.58,
+        "backupCliffPpg": 5.5
+      }
+    },
+    {
+      "timelineId": "T4_POST_HURTS_2QB_RESET",
+      "timelineName": "Timeline D · 2027 Trench -> 2028 Post-Hurts $18M 2-QB",
+      "shortLabel": "T4 Post-Hurts",
+      "year": 2027,
+      "nflCapM": 325,
+      "cap": {
+        "offCapM": 188,
+        "defCapM": 137,
+        "offPct": 57.8,
+        "defPct": 42.2,
+        "qbM": 45,
+        "olM": 76,
+        "wrM": 35,
+        "teM": 20,
+        "rbM": 12,
+        "edgeM": 52,
+        "idlM": 42,
+        "lbM": 18,
+        "dbM": 25
+      },
+      "scheme": "SHANAHAN_12",
+      "usesTwoQbHybrid3rdDown": true,
+      "qb1Label": "Jalen Hurts ($42.1M, Bridge Starter)",
+      "qb2Label": "2027 2nd-Rd Dual QB ($2.9M, 3rd-Down Chiral Apprentice)",
+      "keyMoves": [
+        "2027 1st #1: RT Heir (93 OL); 1st #2 (JAX): Alpha EDGE1 (93 DL); 2nd: Rookie Dual-Threat QB2 groomed in 3rd-down Chiral",
+        "Hurts starts 2027 with locked guarantees inside Shanahan-12 Read-3 while preserving 2028 exit optionality"
+      ],
+      "ratingsSummary": {
+        "qb1FinSpd": "86/88",
+        "olBlock": 93,
+        "wr1FinAwr": "92/91",
+        "teBlock": 86,
+        "edgePwrFin": "93/93",
+        "idlPwrFin": "94/92",
+        "dbFinAwr": "92/91"
+      },
+      "offenseReg": {
+        "nashEpa": 0.3759,
+        "meanRawEpa": 0.246,
+        "sackPct": 0.7,
+        "pressPct": 4.8,
+        "dpiYdsPer100Db": 16.3
+      },
+      "offensePlayoffGauntlet": {
+        "nashEpa": 0.3377,
+        "meanRawEpa": 0.1697,
+        "sackPct": 1.1,
+        "pressPct": 11.5,
+        "dpiYdsPer100Db": 6.8
+      },
+      "statefulDrives": {
+        "drives": 110,
+        "totalPlays": 760,
+        "ptsPerDrive": 5.1,
+        "tdPct": 70.9,
+        "fgPct": 4.5,
+        "puntPct": 11.8,
+        "turnoverPct": 10.9,
+        "todPct": 1.8,
+        "rzTdPct": 93.2,
+        "thirdDownConvPct": 70.6,
+        "dpiCallsPer100Drives": 0,
+        "qb1Hits17G": 37.4,
+        "qb2Hits17G": 20.4
+      },
+      "defenseEval": {
+        "vsAvg": {
+          "nashAllowed": 0.4631,
+          "meanAllowed": 0.1138,
+          "pressPct": 36.1,
+          "sackPct": 4.6,
+          "rushYpc": 5.36,
+          "dpiYdsPer100Db": 3.5
+        },
+        "vsPlayoffAlpha": {
+          "nashAllowed": 0.4526,
+          "meanAllowed": 0.2079,
+          "pressPct": 15.4,
+          "sackPct": 2.8,
+          "rushYpc": 5.49,
+          "dpiYdsPer100Db": 24.6
+        }
+      },
+      "monteCarloParams": {
+        "pfHealthy": 29.24,
+        "paHealthy": 21.67,
+        "playoffOffCliffPpg": 0.57,
+        "playoffDefBoostPpg": 0.39,
+        "backupCliffPpg": 1.2
+      }
+    },
+    {
+      "timelineId": "T4_POST_HURTS_2QB_RESET",
+      "timelineName": "Timeline D · 2027 Trench -> 2028 Post-Hurts $18M 2-QB",
+      "shortLabel": "T4 Post-Hurts",
+      "year": 2028,
+      "nflCapM": 345,
+      "cap": {
+        "offCapM": 193,
+        "defCapM": 152,
+        "offPct": 55.9,
+        "defPct": 44.1,
+        "qbM": 18,
+        "olM": 82,
+        "wrM": 58,
+        "teM": 25,
+        "rbM": 10,
+        "edgeM": 56,
+        "idlM": 52,
+        "lbM": 16,
+        "dbM": 28
+      },
+      "scheme": "SHANAHAN_12",
+      "usesTwoQbHybrid3rdDown": true,
+      "qb1Label": "Yr2 2nd-Rd Dual QB1 ($7M) + Mobile QB2 ($11M) = $18M Room",
+      "qb2Label": "Fungible Mobile QB2 ($11M, 3rd-Down Chiral + Zero Dropoff)",
+      "keyMoves": [
+        "Post-June 1 Hurts mutual-waiver trade nets extra 2028 1st + clears $27M/yr active QB cap into $18M 2-QB room",
+        "2x 2028 1sts fund Alpha X-WR (95 FIN, DPI Hunter w/ DeVonta) + DT2 next to extended Jalen Carter (95 IDL)",
+        "Assembles ALL 4 RESEARCH EDGES AT ONCE: 94 OL + 95 Deep-DPI WRs + 3rd-Down 2-QB Hybrid + 94 Super-DL/92 DBs"
+      ],
+      "ratingsSummary": {
+        "qb1FinSpd": "85/90",
+        "olBlock": 94,
+        "wr1FinAwr": "96/95",
+        "teBlock": 89,
+        "edgePwrFin": "94/94",
+        "idlPwrFin": "95/94",
+        "dbFinAwr": "93/92"
+      },
+      "offenseReg": {
+        "nashEpa": 0.4237,
+        "meanRawEpa": 0.1756,
+        "sackPct": 1.7,
+        "pressPct": 6,
+        "dpiYdsPer100Db": 35.5
+      },
+      "offensePlayoffGauntlet": {
+        "nashEpa": 0.3163,
+        "meanRawEpa": -0.0358,
+        "sackPct": 1.5,
+        "pressPct": 15,
+        "dpiYdsPer100Db": 27.1
+      },
+      "statefulDrives": {
+        "drives": 110,
+        "totalPlays": 757,
+        "ptsPerDrive": 4.9,
+        "tdPct": 67.3,
+        "fgPct": 6.4,
+        "puntPct": 12.7,
+        "turnoverPct": 12.7,
+        "todPct": 0.9,
+        "rzTdPct": 86.7,
+        "thirdDownConvPct": 68.3,
+        "dpiCallsPer100Drives": 2.7,
+        "qb1Hits17G": 44.2,
+        "qb2Hits17G": 5.1
+      },
+      "defenseEval": {
+        "vsAvg": {
+          "nashAllowed": 0.4441,
+          "meanAllowed": 0.0085,
+          "pressPct": 38.5,
+          "sackPct": 7.2,
+          "rushYpc": 5.08,
+          "dpiYdsPer100Db": 0
+        },
+        "vsPlayoffAlpha": {
+          "nashAllowed": 0.3713,
+          "meanAllowed": 0.1225,
+          "pressPct": 21.7,
+          "sackPct": 4.3,
+          "rushYpc": 5.24,
+          "dpiYdsPer100Db": 16.3
+        }
+      },
+      "monteCarloParams": {
+        "pfHealthy": 29.39,
+        "paHealthy": 18.91,
+        "playoffOffCliffPpg": 1.61,
+        "playoffDefBoostPpg": 1.41,
+        "backupCliffPpg": 0.6
+      }
+    }
+  ]
+}

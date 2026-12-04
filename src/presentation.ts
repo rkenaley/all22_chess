@@ -13,6 +13,7 @@ import h3Raw from './data/h3_hybrid_single_roster_report.json';
 import h5Raw from './data/h5_wr_blindspot_audit_report.json';
 import h2Raw from './data/h2_rb_cannibalization_report.json';
 import h6Raw from './data/h6_deep_wr_dpi_arbitrage_report.json';
+import eaglesRaw from './data/eagles_2yr_campaign_report.json';
 
 interface SlideSpec {
   id: string;
@@ -37,6 +38,7 @@ const h3 = h3Raw as typeof h3Raw;
 const h5 = h5Raw as typeof h5Raw;
 const h2 = h2Raw as typeof h2Raw;
 const h6 = h6Raw as typeof h6Raw;
+const eagles = eaglesRaw as typeof eaglesRaw;
 
 function fmtEpa(v: number): string {
   return `${v >= 0 ? '+' : ''}${v.toFixed(3)}`;
@@ -1606,10 +1608,118 @@ const SLIDES: SlideSpec[] = [
     },
   },
 
-  // SLIDE 16: INTERACTIVE 1080P STUDIO & TAKEAWAYS
+  // SLIDE 16: PHILADELPHIA EAGLES 2027-2028 BRANCHED GM × OC CAMPAIGN
+  {
+    id: 'eagles-2yr-campaign',
+    shortTitle: '16. PHI 2-Yr',
+    kicker: 'APPLIED DYNASTY CAMPAIGN · PHILADELPHIA EAGLES (2027 $325M CAP → 2028 $345M CAP)',
+    badge: 'MITCHELL/DEJEAN SURPLUS + 2× 2027 1STS → 37.6% LOMBARDI ODDS',
+    render: () => {
+      const ds = eagles.dynastySummaries;
+      const sr = eagles.seasonReports;
+      const winGroups = ds.map((d) => ({
+        label: d.shortLabel.replace(/^T\d+\s+/, ''),
+        aLabel: '2027',
+        aVal: d.yr2027.avgWins,
+        bLabel: '2028',
+        bVal: d.yr2028.avgWins,
+      }));
+      const sbBars = svgHorizBars(
+        [...ds]
+          .sort((a, b) => b.combined2Yr.atLeastOneSbPct - a.combined2Yr.atLeastOneSbPct)
+          .map((d) => ({
+            label: d.shortLabel,
+            value: d.combined2Yr.atLeastOneSbPct,
+            color:
+              d.timelineId === 'T4_POST_HURTS_2QB_RESET'
+                ? '#10b981'
+                : d.timelineId === 'T2_TRENCH_HYBRID_SUPERDL'
+                ? '#38bdf8'
+                : d.timelineId === 'T3_DEEP_WR_DPI_HUNTER'
+                ? '#fbbf24'
+                : '#fb7185',
+            display: `${d.combined2Yr.atLeastOneSbPct.toFixed(1)}% (${d.combined2Yr.total2YrWins.toFixed(1)}W · B2B ${d.combined2Yr.backToBackSbPct}%)`,
+          })),
+        { max: 45, width: 620, height: 185, padL: 135, padR: 185 }
+      );
+      const t1 = ds.find((d) => d.timelineId === 'T1_STATUS_QUO_CONV11')!;
+      const t2 = ds.find((d) => d.timelineId === 'T2_TRENCH_HYBRID_SUPERDL')!;
+      const t4 = ds.find((d) => d.timelineId === 'T4_POST_HURTS_2QB_RESET')!;
+
+      return `
+        <div>
+          <div class="slide-kicker-row">
+            <span class="slide-kicker">APPLIED 2-YEAR GM CAMPAIGN · REAL EAGLES CAP (AJB/DAVIS/JURGENS TRADED → 2× 2027 1STS)</span>
+            <span class="slide-pill">500 2-YR MONTE CARLO DYNASTIES · FULL 20 HZ + NFL SPOT-FOUL DPI</span>
+          </div>
+          <h2 class="slide-title">Eagles 2-Year Roadmap: Trench Hybrid (${t2.combined2Yr.atLeastOneSbPct}% SB) &amp; 2028 2-QB Reset (${t4.combined2Yr.atLeastOneSbPct}% SB)</h2>
+          <p class="slide-subtitle">Quinyon Mitchell + Cooper DeJean rookie deals let Howie Roseman stack a <strong>93–95 Super-DL AND Shutdown DBs</strong> under a 56–58% Off/Def split. Keeping Hurts in static Conv-11 after Lane retires collapses to <strong>${t1.yr2028.avgWins}W (0% SB)</strong>; pivoting post-Hurts in 2028 unlocks 94 OL + 95 Alpha X-WR + $18M 2-QB Hybrid (${t4.yr2028.avgWins}W, ${t4.yr2028.sbPct}% SB).</p>
+        </div>
+        <div class="slide-body cols-equal-2">
+          <div style="display:flex; flex-direction:column; gap:10px; min-height:0;">
+            <div class="card">
+              <div class="card-title">EXPECTED 17-GAME WINS BY TIMELINE: 2027 VS 2028</div>
+              ${svgGroupedCols(winGroups, {
+                max: 16.5,
+                aName: '2027 ($325M Cap)',
+                bName: '2028 ($345M Cap)',
+                aColor: '#38bdf8',
+                bColor: '#10b981',
+                unsigned: true,
+                decimals: 1,
+                suffix: 'W',
+              })}
+            </div>
+            <div class="card">
+              <div class="card-title">4 BRANCHED TIMELINES SCORECARD (2027 / 2028)</div>
+              <table class="deck-table">
+                <thead><tr><th>TIMELINE</th><th>27W / 28W</th><th>28 O/D%</th><th>PO EPA (27/28)</th><th>PTS/DRV</th><th>≥1 SB%</th></tr></thead>
+                <tbody>
+                  ${ds
+                    .map((d) => {
+                      const s28 = sr.find((r) => r.timelineId === d.timelineId && r.year === 2028)!;
+                      return `
+                      <tr class="${d.timelineId === 'T4_POST_HURTS_2QB_RESET' || d.timelineId === 'T2_TRENCH_HYBRID_SUPERDL' ? 'hi' : ''}">
+                        <td>${esc(d.shortLabel)}</td>
+                        <td>${d.yr2027.avgWins.toFixed(1)} / ${d.yr2028.avgWins.toFixed(1)}</td>
+                        <td>${s28.cap.offPct.toFixed(0)} / ${s28.cap.defPct.toFixed(0)}%</td>
+                        <td>${fmtSigned(d.yr2027.playoffNashEpa, 2)} / ${fmtSigned(d.yr2028.playoffNashEpa, 2)}</td>
+                        <td>${d.yr2027.ptsPerDrive.toFixed(2)} / ${d.yr2028.ptsPerDrive.toFixed(2)}</td>
+                        <td>${d.combined2Yr.atLeastOneSbPct.toFixed(1)}%</td>
+                      </tr>`;
+                    })
+                    .join('')}
+                </tbody>
+              </table>
+            </div>
+          </div>
+          <div style="display:flex; flex-direction:column; gap:10px; min-height:0;">
+            <div class="card">
+              <div class="card-title">2-YEAR LOMBARDI PROBABILITY (≥1 SUPER BOWL IN 2027–2028)</div>
+              ${sbBars}
+            </div>
+            <div class="card">
+              <div class="card-title">HOWIE ROSEMAN 2027–2028 EXECUTION BLUEPRINT</div>
+              <ul class="insight-list">
+                <li class="emerald"><strong>2027 Draft (Keep Flexibility Open for T2 or T4):</strong> Use 1st #1 on <strong>Blue-Chip RT (Lane Heir, 93 OL)</strong> + 1st #2 (JAX) on <strong>Alpha EDGE1</strong> next to Carter. Draft 2nd-rd <strong>Dual-Threat QB2</strong> (T4) or <strong>TE1</strong> (T2) and install Shanahan-12 Read-3 + 3rd-down Chiral 2-QB.</li>
+                <li class="gold"><strong>Exploit Mitchell + DeJean Rookie Surplus:</strong> $25M total DB spend pairs <strong>92 Coverage DBs</strong> with a <strong>94 Super-DL</strong> (0% DPI weakness + 18.9 PA/G). Extend Jalen Carter; let aging Saquon walk in 2028 -> draft 2028 2nd RB.</li>
+                <li><strong>2028 Branch Point (T4 Championship Peak):</strong> Mutual post-June 1 Hurts trade yields extra 2028 1st + clears $27M/yr into an <strong>$18M 2-QB room</strong> — buying an <strong>Alpha X-WR</strong> opposite DeVonta (95 WR) + <strong>DT2</strong> next to Carter = <strong>${t4.yr2028.avgWins}W / ${t4.yr2028.sbPct}% SB</strong>.</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+        <div class="slide-foot">
+          <span>SOURCE: eagles_2yr_campaign_report.json (8 team-seasons × 20 Hz + Spot-Foul DPI · 110 live drives/yr · 500 2-yr campaigns)</span>
+          <span>CONSERVATIVE BRANCH (T2, HURTS STAYS): 24.6% SB · AGGRESSIVE BRANCH (T4, 2028 2-QB RESET): 37.6% SB VS 0% STATUS QUO</span>
+        </div>
+      `;
+    },
+  },
+
+  // SLIDE 17: INTERACTIVE 1080P STUDIO & TAKEAWAYS
   {
     id: 'studio-takeaways',
-    shortTitle: '16. Studio',
+    shortTitle: '17. Studio',
     kicker: 'ACTIONABLE PLAYBOOK & 1080P DESIGN WORKBENCH',
     badge: 'LIVE CAP METER + 1-CLICK 13-FRONT BENCHMARK',
     render: () => `
