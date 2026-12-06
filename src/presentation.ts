@@ -1608,84 +1608,92 @@ const SLIDES: SlideSpec[] = [
     },
   },
 
-  // SLIDE 16: PHILADELPHIA EAGLES 2027-2028 BRANCHED GM × OC CAMPAIGN
+  // SLIDE 16: REAL OVER-THE-CAP 2027-2029 PHILADELPHIA EAGLES LEDGER & VETERAN-PURGE VERDICT
   {
     id: 'eagles-2yr-campaign',
-    shortTitle: '16. PHI 2-Yr',
-    kicker: 'APPLIED DYNASTY CAMPAIGN · PHILADELPHIA EAGLES (2027 $325M CAP → 2028 $345M CAP)',
-    badge: 'MITCHELL/DEJEAN SURPLUS + 2× 2027 1STS → 37.6% LOMBARDI ODDS',
+    shortTitle: '16. PHI Cap',
+    kicker: 'REAL OVER-THE-CAP LEDGER · PHILADELPHIA EAGLES (2027 $325M → 2028 $345M → 2029 $368M)',
+    badge: '2-YR WINDOW BEFORE 2029 ROOKIE BILL · HURTS $80M DEAD-CAP TRAP',
     render: () => {
       const ds = eagles.dynastySummaries;
-      const sr = eagles.seasonReports;
       const winGroups = ds.map((d) => ({
-        label: d.shortLabel.replace(/^T\d+\s+/, ''),
-        aLabel: '2027',
-        aVal: d.yr2027.avgWins,
-        bLabel: '2028',
-        bVal: d.yr2028.avgWins,
+        label: d.shortLabel.replace(/^B\d+\s+/, ''),
+        aLabel: '27-28',
+        aVal: d.window2Yr2027To2028.avgAnnualWins,
+        bLabel: '2029',
+        bVal: d.yr2029.avgWins,
       }));
       const sbBars = svgHorizBars(
         [...ds]
-          .sort((a, b) => b.combined2Yr.atLeastOneSbPct - a.combined2Yr.atLeastOneSbPct)
+          .sort((a, b) => b.window3Yr2027To2029.atLeastOneSbPct - a.window3Yr2027To2029.atLeastOneSbPct)
           .map((d) => ({
             label: d.shortLabel,
-            value: d.combined2Yr.atLeastOneSbPct,
+            value: d.window3Yr2027To2029.atLeastOneSbPct,
             color:
-              d.timelineId === 'T4_POST_HURTS_2QB_RESET'
+              d.branchId === 'B3_PURGE_VETS_AND_TRADE_DEJEAN_MONEYBALL'
                 ? '#10b981'
-                : d.timelineId === 'T2_TRENCH_HYBRID_SUPERDL'
+                : d.branchId === 'B2_PURGE_VETS_KEEP_HURTS_AND_DBS'
                 ? '#38bdf8'
-                : d.timelineId === 'T3_DEEP_WR_DPI_HUNTER'
+                : d.branchId === 'B4_HURTS_EXIT_DEAD_CAP_REALITY'
                 ? '#fbbf24'
                 : '#fb7185',
-            display: `${d.combined2Yr.atLeastOneSbPct.toFixed(1)}% (${d.combined2Yr.total2YrWins.toFixed(1)}W · B2B ${d.combined2Yr.backToBackSbPct}%)`,
+            display: `${d.window3Yr2027To2029.atLeastOneSbPct.toFixed(1)}% 3Yr (${d.window2Yr2027To2028.atLeastOneSbPct.toFixed(1)}% 2Yr)`,
           })),
-        { max: 45, width: 620, height: 185, padL: 135, padR: 185 }
+        { max: 32, width: 640, height: 185, padL: 145, padR: 205 }
       );
-      const t1 = ds.find((d) => d.timelineId === 'T1_STATUS_QUO_CONV11')!;
-      const t2 = ds.find((d) => d.timelineId === 'T2_TRENCH_HYBRID_SUPERDL')!;
-      const t4 = ds.find((d) => d.timelineId === 'T4_POST_HURTS_2QB_RESET')!;
+      const b1 = ds.find((d) => d.branchId === 'B1_KEEP_VETS_CAP_CRUNCH')!;
+      const b2 = ds.find((d) => d.branchId === 'B2_PURGE_VETS_KEEP_HURTS_AND_DBS')!;
+      const b3 = ds.find((d) => d.branchId === 'B3_PURGE_VETS_AND_TRADE_DEJEAN_MONEYBALL')!;
+      const b4 = ds.find((d) => d.branchId === 'B4_HURTS_EXIT_DEAD_CAP_REALITY')!;
+
+      const vetsSummary: Record<string, string> = {
+        B1_KEEP_VETS_CAP_CRUNCH: 'None (Lose DeJean+Nolan)',
+        B2_PURGE_VETS_KEEP_HURTS_AND_DBS: 'Lane,Goed,Saq,Baun,Nol,Dick',
+        B3_PURGE_VETS_AND_TRADE_DEJEAN_MONEYBALL: 'Lane,Goed,Saq,Baun,Nol,DeJ*',
+        B4_HURTS_EXIT_DEAD_CAP_REALITY: 'Hurts+ALL Vets+DeJean',
+      };
 
       return `
         <div>
           <div class="slide-kicker-row">
-            <span class="slide-kicker">APPLIED 2-YEAR GM CAMPAIGN · REAL EAGLES CAP (AJB/DAVIS/JURGENS TRADED → 2× 2027 1STS)</span>
-            <span class="slide-pill">500 2-YR MONTE CARLO DYNASTIES · FULL 20 HZ + NFL SPOT-FOUL DPI</span>
+            <span class="slide-kicker">OVER-THE-CAP VERIFIED LEDGER · CARTER ($9.5→$22.3M) + MITCHELL + DEJEAN UFA (2028) + HURTS DEAD CAP</span>
+            <span class="slide-pill">500 3-YR DYNASTIES · ZERO CAP VIOLATIONS · FULL 20 HZ + DPI</span>
           </div>
-          <h2 class="slide-title">Eagles 2-Year Roadmap: Trench Hybrid (${t2.combined2Yr.atLeastOneSbPct}% SB) &amp; 2028 2-QB Reset (${t4.combined2Yr.atLeastOneSbPct}% SB)</h2>
-          <p class="slide-subtitle">Quinyon Mitchell + Cooper DeJean rookie deals let Howie Roseman stack a <strong>93–95 Super-DL AND Shutdown DBs</strong> under a 56–58% Off/Def split. Keeping Hurts in static Conv-11 after Lane retires collapses to <strong>${t1.yr2028.avgWins}W (0% SB)</strong>; pivoting post-Hurts in 2028 unlocks 94 OL + 95 Alpha X-WR + $18M 2-QB Hybrid (${t4.yr2028.avgWins}W, ${t4.yr2028.sbPct}% SB).</p>
+          <h2 class="slide-title">Real Cap Reality: Move On From 5–6 Vets to Catch the 2027–28 Window (Skip Hurts' $80M Dead Trap!)</h2>
+          <p class="slide-subtitle">Your gut is right: keeping veterans bleeds into <strong>${b1.yr2029.avgWins}W (0% SB)</strong> as Carter ($22.3M) + Mitchell ($26M) + DeJean ($21.5M UFA) come due. Purging aging vets (<strong>Lane, Goedert, Saquon, Baun, Nolan</strong>) hits <strong>~13W in 2027–28</strong> before 2029 squeezes by -1.4 to -2.6W. Eating Hurts' real <strong>$80M dead cap</strong> ($32M '28 + $48M '29) underperforms keeping Hurts (${b4.window3Yr2027To2029.atLeastOneSbPct}% vs ${b3.window3Yr2027To2029.atLeastOneSbPct}%).</p>
         </div>
         <div class="slide-body cols-equal-2">
           <div style="display:flex; flex-direction:column; gap:10px; min-height:0;">
             <div class="card">
-              <div class="card-title">EXPECTED 17-GAME WINS BY TIMELINE: 2027 VS 2028</div>
+              <div class="card-title">2-YR GOLDEN WINDOW AVG WINS (2027–28) VS YEAR-3 CAP BILL (2029)</div>
               ${svgGroupedCols(winGroups, {
-                max: 16.5,
-                aName: '2027 ($325M Cap)',
-                bName: '2028 ($345M Cap)',
+                max: 16.0,
+                aName: '2027–28 Golden Window Avg W',
+                bName: '2029 Rookie-Bill Crunch W',
                 aColor: '#38bdf8',
-                bColor: '#10b981',
+                bColor: '#fbbf24',
                 unsigned: true,
                 decimals: 1,
                 suffix: 'W',
               })}
             </div>
             <div class="card">
-              <div class="card-title">4 BRANCHED TIMELINES SCORECARD (2027 / 2028)</div>
+              <div class="card-title">CAP-AUDITED 2027–2029 SCORECARD (DEAD CAP + ROOKIE BILL ENFORCED)</div>
               <table class="deck-table">
-                <thead><tr><th>TIMELINE</th><th>27W / 28W</th><th>28 O/D%</th><th>PO EPA (27/28)</th><th>PTS/DRV</th><th>≥1 SB%</th></tr></thead>
+                <thead><tr><th>BRANCH</th><th>27 / 28 / 29W</th><th>DEAD $ (28/29)</th><th>2YR / 3YR SB</th><th>VETS MOVED ON</th></tr></thead>
                 <tbody>
                   ${ds
                     .map((d) => {
-                      const s28 = sr.find((r) => r.timelineId === d.timelineId && r.year === 2028)!;
+                      const isBest =
+                        d.branchId === 'B3_PURGE_VETS_AND_TRADE_DEJEAN_MONEYBALL' ||
+                        d.branchId === 'B2_PURGE_VETS_KEEP_HURTS_AND_DBS';
                       return `
-                      <tr class="${d.timelineId === 'T4_POST_HURTS_2QB_RESET' || d.timelineId === 'T2_TRENCH_HYBRID_SUPERDL' ? 'hi' : ''}">
+                      <tr class="${isBest ? 'hi' : ''}">
                         <td>${esc(d.shortLabel)}</td>
-                        <td>${d.yr2027.avgWins.toFixed(1)} / ${d.yr2028.avgWins.toFixed(1)}</td>
-                        <td>${s28.cap.offPct.toFixed(0)} / ${s28.cap.defPct.toFixed(0)}%</td>
-                        <td>${fmtSigned(d.yr2027.playoffNashEpa, 2)} / ${fmtSigned(d.yr2028.playoffNashEpa, 2)}</td>
-                        <td>${d.yr2027.ptsPerDrive.toFixed(2)} / ${d.yr2028.ptsPerDrive.toFixed(2)}</td>
-                        <td>${d.combined2Yr.atLeastOneSbPct.toFixed(1)}%</td>
+                        <td>${d.yr2027.avgWins.toFixed(1)} / ${d.yr2028.avgWins.toFixed(1)} / ${d.yr2029.avgWins.toFixed(1)}</td>
+                        <td>$${d.yr2028.deadMoneyM.toFixed(0)}M / $${d.yr2029.deadMoneyM.toFixed(0)}M</td>
+                        <td>${d.window2Yr2027To2028.atLeastOneSbPct.toFixed(1)}% / ${d.window3Yr2027To2029.atLeastOneSbPct.toFixed(1)}%</td>
+                        <td>${esc(vetsSummary[d.branchId] || '')}</td>
                       </tr>`;
                     })
                     .join('')}
@@ -1695,22 +1703,22 @@ const SLIDES: SlideSpec[] = [
           </div>
           <div style="display:flex; flex-direction:column; gap:10px; min-height:0;">
             <div class="card">
-              <div class="card-title">2-YEAR LOMBARDI PROBABILITY (≥1 SUPER BOWL IN 2027–2028)</div>
+              <div class="card-title">3-YEAR LOMBARDI ODDS (≥1 SUPER BOWL, 2027–2029)</div>
               ${sbBars}
             </div>
             <div class="card">
-              <div class="card-title">HOWIE ROSEMAN 2027–2028 EXECUTION BLUEPRINT</div>
+              <div class="card-title">REAL OVER-THE-CAP ACCOUNTING VERDICT</div>
               <ul class="insight-list">
-                <li class="emerald"><strong>2027 Draft (Keep Flexibility Open for T2 or T4):</strong> Use 1st #1 on <strong>Blue-Chip RT (Lane Heir, 93 OL)</strong> + 1st #2 (JAX) on <strong>Alpha EDGE1</strong> next to Carter. Draft 2nd-rd <strong>Dual-Threat QB2</strong> (T4) or <strong>TE1</strong> (T2) and install Shanahan-12 Read-3 + 3rd-down Chiral 2-QB.</li>
-                <li class="gold"><strong>Exploit Mitchell + DeJean Rookie Surplus:</strong> $25M total DB spend pairs <strong>92 Coverage DBs</strong> with a <strong>94 Super-DL</strong> (0% DPI weakness + 18.9 PA/G). Extend Jalen Carter; let aging Saquon walk in 2028 -> draft 2028 2nd RB.</li>
-                <li><strong>2028 Branch Point (T4 Championship Peak):</strong> Mutual post-June 1 Hurts trade yields extra 2028 1st + clears $27M/yr into an <strong>$18M 2-QB room</strong> — buying an <strong>Alpha X-WR</strong> opposite DeVonta (95 WR) + <strong>DT2</strong> next to Carter = <strong>${t4.yr2028.avgWins}W / ${t4.yr2028.sbPct}% SB</strong>.</li>
+                <li class="emerald"><strong>1. The Real 2027–28 Window Is Genuine:</strong> Even after $42M→$62M dead cap, purging Lane + Goedert ('27) and Saquon + Baun + Nolan ('28) yields <strong>${b2.yr2027.avgWins}W → ${b2.yr2028.avgWins}W</strong> before Carter ($22.3M) + Mitchell ($26M) hit in 2029.</li>
+                <li class="rose"><strong>2. Hurts' Real $80M Dead-Cap Trap ($32M '28 + $48M '29):</strong> Unlike fantasy cap math, moving Hurts forces Dickerson AND DeJean to walk to eat $70M+ dead money — dropping 3-Yr Lombardi odds from <strong>${b3.window3Yr2027To2029.atLeastOneSbPct}% → ${b4.window3Yr2027To2029.atLeastOneSbPct}%</strong>!</li>
+                <li class="gold"><strong>3. Top 2029-Proof Path (B3, ${b3.window3Yr2027To2029.atLeastOneSbPct}% SB):</strong> Keep Hurts in Shanahan-12 Read-3 + 3rd-down $5M Chiral QB2, and tag-and-trade <strong>DeJean</strong> (2028 UFA) for a 1st -> keeps Dickerson (94 OL) + adds Alpha X-WR (95) + DT2 (+0.585 '29 Playoff EPA!).</li>
               </ul>
             </div>
           </div>
         </div>
         <div class="slide-foot">
-          <span>SOURCE: eagles_2yr_campaign_report.json (8 team-seasons × 20 Hz + Spot-Foul DPI · 110 live drives/yr · 500 2-yr campaigns)</span>
-          <span>CONSERVATIVE BRANCH (T2, HURTS STAYS): 24.6% SB · AGGRESSIVE BRANCH (T4, 2028 2-QB RESET): 37.6% SB VS 0% STATUS QUO</span>
+          <span>SOURCE: eagles_2yr_campaign_report.json (Strict OTC cap ledger · 0 cap violations · 12 team-seasons × 20 Hz + DPI)</span>
+          <span>VERDICT: KEEP HURTS, PURGE AGING VETS (LANE/GOEDERT/SAQUON/BAUN/NOLAN), AND PICK BETWEEN DEJEAN (B2) OR DICKERSON+WR1+DT2 (B3)</span>
         </div>
       `;
     },
