@@ -747,11 +747,34 @@ async function runBdb2027Mode(
     playsReplayed: number;
     l1PocketDepthMaeYds: number | null;
     l1PocketDepth2sMaeYds: number | null;
+    l1PocketDepth25sMaeYds?: number | null;
+    l1PocketWidth2sMaeYds?: number | null;
     l2PassRushMaeYds: number | null;
+    l2PassRush2sMaeYds?: number | null;
+    l2PassRushWidth2sMaeYds?: number | null;
     l3RunDispMaeYds: number | null;
+    l3RunOlLat15sMaeYds?: number | null;
+    l4RunDlPen1sMaeYds?: number | null;
     c1ShellDriftMaeYds: number | null;
     c2ManSepRmseYds: number | null;
     wr1sDispMaeYds: number | null;
+  };
+  trenchDeepAudit?: {
+    tick1OlEngagedPassPct: number;
+    tick1OlEngagedRunPct: number;
+    olPassPressByPos: Record<'T' | 'G' | 'C', number>;
+    dlPassPressByPos: Record<'EDGE' | 'INTERIOR_LINE', number>;
+    dlRunBackfieldPen05yPct: Record<'EDGE' | 'INTERIOR_LINE', number>;
+    dlRunBackfieldPen10yPct: Record<'EDGE' | 'INTERIOR_LINE', number>;
+    runYpcByScheme: Record<string, { meanYpc: number; stuffPct: number }>;
+    olRatingSpread78to93: {
+      ol78PressPct: number;
+      ol93PressPct: number;
+      pressSpreadPct: number;
+      sackSpreadPct: number;
+      rushYpcSpread: number;
+      stuffSpreadPct: number;
+    };
   };
   bdb2027Summary?: Bdb2027Summary;
 }> {
@@ -972,6 +995,7 @@ async function runBdb2027Mode(
   const olPassTrajs: CollectedTraj[] = [];
   const olRunTrajs: CollectedTraj[] = [];
   const dlPassTrajs: CollectedTraj[] = [];
+  const dlRunTrajs: CollectedTraj[] = [];
   const dbPassTrajs: CollectedTraj[] = [];
   const wrPassTrajs: CollectedTraj[] = [];
   const seenFlightPlays = new Set<string>();
@@ -1024,10 +1048,11 @@ async function runBdb2027Mode(
 
       if (snapIdx + 20 >= curPts.length) return;
       if (['T', 'G', 'C'].includes(meta.pos)) {
-        if (meta.isPass && olPassTrajs.length < 300) olPassTrajs.push({ meta, snapIdx, pts: curPts });
-        else if (meta.isTrueRun && olRunTrajs.length < 300) olRunTrajs.push({ meta, snapIdx, pts: curPts });
-      } else if (['EDGE', 'INTERIOR_LINE'].includes(meta.pos) && meta.isPass && dlPassTrajs.length < 300) {
-        dlPassTrajs.push({ meta, snapIdx, pts: curPts });
+        if (meta.isPass && olPassTrajs.length < 600) olPassTrajs.push({ meta, snapIdx, pts: curPts });
+        else if (meta.isTrueRun && olRunTrajs.length < 600) olRunTrajs.push({ meta, snapIdx, pts: curPts });
+      } else if (['EDGE', 'INTERIOR_LINE'].includes(meta.pos)) {
+        if (meta.isPass && dlPassTrajs.length < 600) dlPassTrajs.push({ meta, snapIdx, pts: curPts });
+        else if (meta.isTrueRun && dlRunTrajs.length < 600) dlRunTrajs.push({ meta, snapIdx, pts: curPts });
       } else if (['CB', 'SLOT_CB', 'HIGH_SAFETY'].includes(meta.pos) && meta.isPass && dbPassTrajs.length < 300) {
         dbPassTrajs.push({ meta, snapIdx, pts: curPts });
       } else if (['WR', 'SLOT_WR', 'TE'].includes(meta.pos) && meta.isPass && wrPassTrajs.length < 300) {
@@ -1079,19 +1104,26 @@ async function runBdb2027Mode(
     };
   }
 
-  // 4. Score Honest Unfiltered 10 Hz Replay Checks at exact t=1.0s (tick 20) & t=2.0s (tick 40)
+  // 4. Score Honest Unfiltered 10 Hz Replay Checks at exact t=1.0s, 1.5s, 2.0s & 2.5s (both dy & |dx|)
   const convProf = BASELINE_PHILOSOPHIES[0];
-  const getSimDyAtTick = (traj: PlayTickSnapshot[], posIds: string[], targetTick: number): number => {
+  const getSimDispAtTick = (
+    traj: PlayTickSnapshot[],
+    posIds: string[],
+    targetTick: number,
+    axis: 'y' | 'absX' = 'y'
+  ): number => {
     const s0 = traj[0];
     const sT = traj[Math.min(targetTick, traj.length - 1)];
     const vals: number[] = [];
     for (const id of posIds) {
       const a0 = s0.agents.find((a) => a.id === id);
       const a1 = sT.agents.find((a) => a.id === id);
-      if (a0 && a1) vals.push(a1.y - a0.y);
+      if (a0 && a1) vals.push(axis === 'y' ? a1.y - a0.y : Math.abs(a1.x - a0.x));
     }
     return vals.length ? vals.reduce((x, y) => x + y, 0) / vals.length : 0;
   };
+  const getSimDyAtTick = (traj: PlayTickSnapshot[], posIds: string[], targetTick: number): number =>
+    getSimDispAtTick(traj, posIds, targetTick, 'y');
 
   const passSchemeByBucket: Record<'QUICK' | 'STD' | 'DEEP', CanonicalPlayId> = {
     QUICK: 'QUICK_SLANT',
@@ -1100,11 +1132,18 @@ async function runBdb2027Mode(
   };
   const simOlPassByBucket1s: Record<string, Record<string, number>> = {};
   const simOlPassByBucket2s: Record<string, Record<string, number>> = {};
+  const simOlPassByBucket25s: Record<string, Record<string, number>> = {};
+  const simOlPassWidth2s: Record<string, number> = { T: 0, G: 0, C: 0 };
   const simDlPass1s: Record<string, number> = { EDGE: 0, INTERIOR_LINE: 0 };
+  const simDlPass2s: Record<string, number> = { EDGE: 0, INTERIOR_LINE: 0 };
+  const simDlPassWidth2s: Record<string, number> = { EDGE: 0, INTERIOR_LINE: 0 };
   const passBktKeys = Object.keys(passSchemeByBucket) as ('QUICK' | 'STD' | 'DEEP')[];
   for (const bkt of passBktKeys) {
     const pid = passSchemeByBucket[bkt];
-    const tr = engine.simulatePlay([...buildBaselinePlay(convProf, pid), ...buildModern2027Defense('NICKEL_OVER_C3')], 0.0);
+    const tr = engine.simulatePlay([...buildBaselinePlay(convProf, pid), ...buildModern2027Defense('NICKEL_OVER_C3')], 0.0, undefined, {
+      recordHistory: true,
+      stopOnTermination: true,
+    });
     simOlPassByBucket1s[bkt] = {
       T: getSimDyAtTick(tr, ['LT', 'RT'], 20),
       G: getSimDyAtTick(tr, ['LG', 'RG'], 20),
@@ -1115,17 +1154,39 @@ async function runBdb2027Mode(
       G: getSimDyAtTick(tr, ['LG', 'RG'], 40),
       C: getSimDyAtTick(tr, ['C'], 40),
     };
+    simOlPassByBucket25s[bkt] = {
+      T: getSimDyAtTick(tr, ['LT', 'RT'], 50),
+      G: getSimDyAtTick(tr, ['LG', 'RG'], 50),
+      C: getSimDyAtTick(tr, ['C'], 50),
+    };
+    simOlPassWidth2s.T += getSimDispAtTick(tr, ['LT', 'RT'], 40, 'absX') / passBktKeys.length;
+    simOlPassWidth2s.G += getSimDispAtTick(tr, ['LG', 'RG'], 40, 'absX') / passBktKeys.length;
+    simOlPassWidth2s.C += getSimDispAtTick(tr, ['C'], 40, 'absX') / passBktKeys.length;
     simDlPass1s.EDGE += getSimDyAtTick(tr, ['RDE', 'LDE'], 20) / passBktKeys.length;
     simDlPass1s.INTERIOR_LINE += getSimDyAtTick(tr, ['NT', '3T'], 20) / passBktKeys.length;
+    simDlPass2s.EDGE += getSimDyAtTick(tr, ['RDE', 'LDE'], 40) / passBktKeys.length;
+    simDlPass2s.INTERIOR_LINE += getSimDyAtTick(tr, ['NT', '3T'], 40) / passBktKeys.length;
+    simDlPassWidth2s.EDGE += getSimDispAtTick(tr, ['RDE', 'LDE'], 40, 'absX') / passBktKeys.length;
+    simDlPassWidth2s.INTERIOR_LINE += getSimDispAtTick(tr, ['NT', '3T'], 40, 'absX') / passBktKeys.length;
   }
 
-  const runSchemes: CanonicalPlayId[] = ['INSIDE_ZONE', 'DUO', 'OUTSIDE_ZONE'];
+  const runSchemes: CanonicalPlayId[] = ['INSIDE_ZONE', 'DUO', 'OUTSIDE_ZONE', 'POWER_O', 'PIN_PULL'];
   const simOlRunByPos: Record<string, number> = { T: 0, G: 0, C: 0 };
+  const simOlRunLat15s: Record<string, number> = { T: 0, G: 0, C: 0 };
+  const simDlRun1s: Record<string, number> = { EDGE: 0, INTERIOR_LINE: 0 };
   for (const pid of runSchemes) {
-    const tr = engine.simulatePlay([...buildBaselinePlay(convProf, pid), ...buildModern2027Defense('NICKEL_OVER_C3')], 0.0);
+    const tr = engine.simulatePlay([...buildBaselinePlay(convProf, pid), ...buildModern2027Defense('NICKEL_OVER_C3')], 0.0, undefined, {
+      recordHistory: true,
+      stopOnTermination: true,
+    });
     simOlRunByPos.T += getSimDyAtTick(tr, ['LT', 'RT'], 20) / runSchemes.length;
     simOlRunByPos.G += getSimDyAtTick(tr, ['LG', 'RG'], 20) / runSchemes.length;
     simOlRunByPos.C += getSimDyAtTick(tr, ['C'], 20) / runSchemes.length;
+    simOlRunLat15s.T += getSimDispAtTick(tr, ['LT', 'RT'], 30, 'absX') / runSchemes.length;
+    simOlRunLat15s.G += getSimDispAtTick(tr, ['LG', 'RG'], 30, 'absX') / runSchemes.length;
+    simOlRunLat15s.C += getSimDispAtTick(tr, ['C'], 30, 'absX') / runSchemes.length;
+    simDlRun1s.EDGE += getSimDyAtTick(tr, ['RDE', 'LDE'], 20) / runSchemes.length;
+    simDlRun1s.INTERIOR_LINE += getSimDyAtTick(tr, ['NT', '3T'], 20) / runSchemes.length;
   }
 
   const getSimDbPedal1s = (front: ModernDefFrontId, ids: string[]): number | null => {
@@ -1159,6 +1220,8 @@ async function runBdb2027Mode(
 
   const l1Groups1s = new Map<string, number[]>();
   const l1Groups2s = new Map<string, number[]>();
+  const l1Groups25s = new Map<string, number[]>();
+  const l1Width2s = new Map<string, number[]>();
   for (const t of olPassTrajs) {
     const obsDy1 = (t.pts[t.snapIdx + 10].x - t.pts[t.snapIdx].x) * t.meta.dirSign;
     const gk = `${t.meta.pos}__${t.meta.dbBucket}`;
@@ -1166,6 +1229,12 @@ async function runBdb2027Mode(
     if (t.snapIdx + 20 < t.pts.length) {
       const obsDy2 = (t.pts[t.snapIdx + 20].x - t.pts[t.snapIdx].x) * t.meta.dirSign;
       (l1Groups2s.get(gk) ?? (() => { const a: number[] = []; l1Groups2s.set(gk, a); return a; })()).push(obsDy2);
+      const obsAdx2 = Math.abs(t.pts[t.snapIdx + 20].y - t.pts[t.snapIdx].y);
+      (l1Width2s.get(t.meta.pos) ?? (() => { const a: number[] = []; l1Width2s.set(t.meta.pos, a); return a; })()).push(obsAdx2);
+    }
+    if (t.snapIdx + 25 < t.pts.length) {
+      const obsDy25 = (t.pts[t.snapIdx + 25].x - t.pts[t.snapIdx].x) * t.meta.dirSign;
+      (l1Groups25s.get(gk) ?? (() => { const a: number[] = []; l1Groups25s.set(gk, a); return a; })()).push(obsDy25);
     }
   }
   const l1Errors: number[] = [];
@@ -1182,11 +1251,32 @@ async function runBdb2027Mode(
     const simDy = simOlPassByBucket2s[bkt]?.[pos];
     if (simDy !== undefined) l1Errors2s.push(Math.abs(obsMean - simDy));
   }
+  const l1Errors25s: number[] = [];
+  for (const [gk, vals] of l1Groups25s.entries()) {
+    const [pos, bkt] = gk.split('__');
+    const obsMean = vals.reduce((a, b) => a + b, 0) / vals.length;
+    const simDy = simOlPassByBucket25s[bkt]?.[pos];
+    if (simDy !== undefined) l1Errors25s.push(Math.abs(obsMean - simDy));
+  }
+  const l1Width2sErrs: number[] = [];
+  for (const [pos, vals] of l1Width2s.entries()) {
+    const obsMean = vals.reduce((a, b) => a + b, 0) / vals.length;
+    const simDx = simOlPassWidth2s[pos];
+    if (simDx !== undefined) l1Width2sErrs.push(Math.abs(obsMean - simDx));
+  }
 
   const l2Groups = new Map<string, number[]>();
+  const l2Groups2s = new Map<string, number[]>();
+  const l2Width2s = new Map<string, number[]>();
   for (const t of dlPassTrajs) {
     const obsDy = (t.pts[t.snapIdx + 10].x - t.pts[t.snapIdx].x) * t.meta.dirSign;
     (l2Groups.get(t.meta.pos) ?? (() => { const a: number[] = []; l2Groups.set(t.meta.pos, a); return a; })()).push(obsDy);
+    if (t.snapIdx + 20 < t.pts.length) {
+      const obsDy2 = (t.pts[t.snapIdx + 20].x - t.pts[t.snapIdx].x) * t.meta.dirSign;
+      (l2Groups2s.get(t.meta.pos) ?? (() => { const a: number[] = []; l2Groups2s.set(t.meta.pos, a); return a; })()).push(obsDy2);
+      const obsAdx2 = Math.abs(t.pts[t.snapIdx + 20].y - t.pts[t.snapIdx].y);
+      (l2Width2s.get(t.meta.pos) ?? (() => { const a: number[] = []; l2Width2s.set(t.meta.pos, a); return a; })()).push(obsAdx2);
+    }
   }
   const l2Errors: number[] = [];
   for (const [pos, vals] of l2Groups.entries()) {
@@ -1194,17 +1284,52 @@ async function runBdb2027Mode(
     const simDy = simDlPass1s[pos];
     if (simDy !== undefined) l2Errors.push(Math.abs(obsMean - simDy));
   }
+  const l2Errors2s: number[] = [];
+  for (const [pos, vals] of l2Groups2s.entries()) {
+    const obsMean = vals.reduce((a, b) => a + b, 0) / vals.length;
+    const simDy = simDlPass2s[pos];
+    if (simDy !== undefined) l2Errors2s.push(Math.abs(obsMean - simDy));
+  }
+  const l2Width2sErrs: number[] = [];
+  for (const [pos, vals] of l2Width2s.entries()) {
+    const obsMean = vals.reduce((a, b) => a + b, 0) / vals.length;
+    const simDx = simDlPassWidth2s[pos];
+    if (simDx !== undefined) l2Width2sErrs.push(Math.abs(obsMean - simDx));
+  }
 
   const l3Groups = new Map<string, number[]>();
+  const l3Lat15s = new Map<string, number[]>();
   for (const t of olRunTrajs) {
     const obsDy = (t.pts[t.snapIdx + 10].x - t.pts[t.snapIdx].x) * t.meta.dirSign;
     (l3Groups.get(t.meta.pos) ?? (() => { const a: number[] = []; l3Groups.set(t.meta.pos, a); return a; })()).push(obsDy);
+    if (t.snapIdx + 15 < t.pts.length) {
+      const obsAdx = Math.abs(t.pts[t.snapIdx + 15].y - t.pts[t.snapIdx].y);
+      (l3Lat15s.get(t.meta.pos) ?? (() => { const a: number[] = []; l3Lat15s.set(t.meta.pos, a); return a; })()).push(obsAdx);
+    }
   }
   const l3Errors: number[] = [];
   for (const [pos, vals] of l3Groups.entries()) {
     const obsMean = vals.reduce((a, b) => a + b, 0) / vals.length;
     const simDy = simOlRunByPos[pos];
     if (simDy !== undefined) l3Errors.push(Math.abs(obsMean - simDy));
+  }
+  const l3Lat15sErrs: number[] = [];
+  for (const [pos, vals] of l3Lat15s.entries()) {
+    const obsMean = vals.reduce((a, b) => a + b, 0) / vals.length;
+    const simDx = simOlRunLat15s[pos];
+    if (simDx !== undefined) l3Lat15sErrs.push(Math.abs(obsMean - simDx));
+  }
+
+  const l4DlRunGroups = new Map<string, number[]>();
+  for (const t of dlRunTrajs) {
+    const obsDy = (t.pts[t.snapIdx + 10].x - t.pts[t.snapIdx].x) * t.meta.dirSign;
+    (l4DlRunGroups.get(t.meta.pos) ?? (() => { const a: number[] = []; l4DlRunGroups.set(t.meta.pos, a); return a; })()).push(obsDy);
+  }
+  const l4DlRunErrs: number[] = [];
+  for (const [pos, vals] of l4DlRunGroups.entries()) {
+    const obsMean = vals.reduce((a, b) => a + b, 0) / vals.length;
+    const simDy = simDlRun1s[pos];
+    if (simDy !== undefined) l4DlRunErrs.push(Math.abs(obsMean - simDy));
   }
 
   const c1Groups = new Map<string, number[]>();
@@ -1261,16 +1386,158 @@ async function runBdb2027Mode(
   }
 
   const mae = (arr: number[]) => (arr.length ? +(arr.reduce((a, b) => a + b, 0) / arr.length).toFixed(2) : null);
-  const playsReplayed = olPassTrajs.length + olRunTrajs.length + dlPassTrajs.length + dbPassTrajs.length + wrPassTrajs.length;
+  const playsReplayed = olPassTrajs.length + olRunTrajs.length + dlPassTrajs.length + dlRunTrajs.length + dbPassTrajs.length + wrPassTrajs.length;
   const replayChecks = {
     playsReplayed,
     l1PocketDepthMaeYds: mae(l1Errors),
     l1PocketDepth2sMaeYds: mae(l1Errors2s),
+    l1PocketDepth25sMaeYds: mae(l1Errors25s),
+    l1PocketWidth2sMaeYds: mae(l1Width2sErrs),
     l2PassRushMaeYds: mae(l2Errors),
+    l2PassRush2sMaeYds: mae(l2Errors2s),
+    l2PassRushWidth2sMaeYds: mae(l2Width2sErrs),
     l3RunDispMaeYds: mae(l3Errors),
+    l3RunOlLat15sMaeYds: mae(l3Lat15sErrs),
+    l4RunDlPen1sMaeYds: mae(l4DlRunErrs),
     c1ShellDriftMaeYds: mae(c1Errors),
     c2ManSepRmseYds: sepSqErrs.length ? +Math.sqrt(sepSqErrs.reduce((a, b) => a + b, 0) / sepSqErrs.length).toFixed(2) : null,
     wr1sDispMaeYds: mae(wrErrors),
+  };
+
+  // 5. Deep Trench Blocking Audit (Tick-1 standoff, Edge-vs-DT pressure, DL run penetration, Scheme YPC, OL 78->93 spread)
+  const trenchFronts: ModernDefFrontId[] = ['NICKEL_OVER_C3', 'NICKEL_UNDER_C1', 'BASE_34_BEAR_C4', 'NICKEL_SIM_C2', 'DIME_QUARTERS_MATCH'];
+  const mapOl = (p: string): 'T' | 'G' | 'C' | null => (['LT', 'RT'].includes(p) ? 'T' : ['LG', 'RG'].includes(p) ? 'G' : p === 'C' ? 'C' : null);
+  const mapDl = (p: string): 'EDGE' | 'INTERIOR_LINE' | null => (['DE', 'EDGE', 'LOLB', 'ROLB'].includes(p) ? 'EDGE' : ['DT', 'NT'].includes(p) ? 'INTERIOR_LINE' : null);
+  let t1PassEng = 0, t1PassTot = 0, t1RunEng = 0, t1RunTot = 0;
+  const olPressCnt = { T: { n: 0, p: 0 }, G: { n: 0, p: 0 }, C: { n: 0, p: 0 } };
+  const dlPressCnt = { EDGE: { n: 0, p: 0 }, INTERIOR_LINE: { n: 0, p: 0 } };
+  for (const pid of ['DAGGER', 'FOUR_VERTS', 'MESH'] as CanonicalPlayId[]) {
+    for (const df of trenchFronts) {
+      for (let r = 0; r < 8; r++) {
+        const tr = engine.simulatePlay([...buildBaselinePlay(convProf, pid), ...buildModern2027Defense(df)], 1.0, undefined, { recordHistory: true, stopOnTermination: true });
+        if (tr.length > 1) {
+          for (const a of tr[1].agents) if (a.side === 'OFF' && mapOl(a.pos)) { t1PassTot++; if (a.engagedWithId) t1PassEng++; }
+        }
+        const dlClose = new Set<string>();
+        const olAllow = new Set<string>();
+        for (const snap of tr) {
+          if (snap.ball?.state === 'IN_FLIGHT' && !snap.ball.isLateral) break;
+          const qb = snap.agents.find((a) => a.id === 'QB');
+          if (!qb) break;
+          for (const d of snap.agents) {
+            if (d.side !== 'DEF' || d.y >= 3.0) continue;
+            const dq = Math.hypot(d.x - qb.x, d.y - qb.y);
+            if (dq <= 2.15 && (!d.engagedWithId || d.leverageScore >= 0.25)) {
+              dlClose.add(d.id);
+              const d0 = tr[0].agents.find((x) => x.id === d.id)!;
+              let bestOl: string | null = null, bestDist = 99;
+              for (const o0 of tr[0].agents) if (o0.side === 'OFF' && mapOl(o0.pos)) {
+                const dist0 = Math.hypot(o0.x - d0.x, o0.y - d0.y);
+                if (dist0 < bestDist) { bestDist = dist0; bestOl = o0.id; }
+              }
+              if (bestOl) olAllow.add(bestOl);
+            }
+          }
+        }
+        for (const a0 of tr[0].agents) {
+          const op = a0.side === 'OFF' ? mapOl(a0.pos) : null;
+          if (op) { olPressCnt[op].n++; if (olAllow.has(a0.id)) olPressCnt[op].p++; }
+          const dp = a0.side === 'DEF' ? mapDl(a0.pos) : null;
+          if (dp && RUSH_DEF_ROLES.has(a0.defAssignment?.role ?? '')) { dlPressCnt[dp].n++; if (dlClose.has(a0.id)) dlPressCnt[dp].p++; }
+        }
+      }
+    }
+  }
+  const dlRunPen05 = { EDGE: { n: 0, h: 0 }, INTERIOR_LINE: { n: 0, h: 0 } };
+  const dlRunPen10 = { EDGE: { n: 0, h: 0 }, INTERIOR_LINE: { n: 0, h: 0 } };
+  const runYpcByScheme: Record<string, { meanYpc: number; stuffPct: number }> = {};
+  for (const pid of runSchemes) {
+    let ySum = 0, st = 0, rn = 0;
+    for (const df of trenchFronts) {
+      for (let r = 0; r < 6; r++) {
+        const tr = engine.simulatePlay([...buildBaselinePlay(convProf, pid), ...buildModern2027Defense(df)], 1.0, undefined, { recordHistory: true, stopOnTermination: true });
+        if (tr.length > 1) {
+          for (const a of tr[1].agents) if (a.side === 'OFF' && mapOl(a.pos)) { t1RunTot++; if (a.engagedWithId) t1RunEng++; }
+        }
+        const term = tr[tr.length - 1];
+        const yds = term.carrierTackledYards ?? 0;
+        ySum += yds;
+        if (yds <= 0) st++;
+        rn++;
+        const endW = Math.min(tr.length - 1, 36);
+        if (endW >= 16) {
+          for (const a0 of tr[0].agents) {
+            const dp = a0.side === 'DEF' ? mapDl(a0.pos) : null;
+            if (!dp) continue;
+            let minDy = 99;
+            for (let t = 6; t <= endW; t++) {
+              const ag = tr[t].agents.find((x) => x.id === a0.id);
+              if (ag) minDy = Math.min(minDy, ag.y - a0.y);
+            }
+            dlRunPen05[dp].n++;
+            dlRunPen10[dp].n++;
+            if (minDy <= -0.5) dlRunPen05[dp].h++;
+            if (minDy <= -1.0) dlRunPen10[dp].h++;
+          }
+        }
+      }
+    }
+    runYpcByScheme[pid] = { meanYpc: +(ySum / rn).toFixed(2), stuffPct: +((100 * st) / rn).toFixed(1) };
+  }
+  const evalOlTier = (olR: number) => {
+    const tierProf = {
+      ...convProf,
+      ol: {
+        speed: Math.max(62, Math.min(95, Math.round(74 + (olR - 85) * 0.45))),
+        accel: Math.max(64, Math.min(95, Math.round(80 + (olR - 85) * 0.55))),
+        power: olR,
+        finesse: olR,
+        awareness: olR,
+      },
+    };
+    const pRows: PlayTelemetry[] = [];
+    const rRows: PlayTelemetry[] = [];
+    for (const df of trenchFronts) {
+      for (const pid of ['DAGGER', 'MESH', 'FOUR_VERTS', 'PA_FLOOD'] as CanonicalPlayId[]) {
+        for (let r = 0; r < 5; r++) pRows.push(simulatePlayWithTelemetry(engine, buildBaselinePlay(tierProf, pid), buildModern2027Defense(df)));
+      }
+      for (const pid of runSchemes) {
+        for (let r = 0; r < 4; r++) rRows.push(simulatePlayWithTelemetry(engine, buildBaselinePlay(tierProf, pid), buildModern2027Defense(df)));
+      }
+    }
+    return { p: aggregatePass(pRows), r: aggregateRush(rRows) };
+  };
+  const ol78 = evalOlTier(78);
+  const ol93 = evalOlTier(93);
+  const trenchDeepAudit = {
+    tick1OlEngagedPassPct: +((100 * t1PassEng) / Math.max(1, t1PassTot)).toFixed(1),
+    tick1OlEngagedRunPct: +((100 * t1RunEng) / Math.max(1, t1RunTot)).toFixed(1),
+    olPassPressByPos: {
+      T: +((100 * olPressCnt.T.p) / Math.max(1, olPressCnt.T.n)).toFixed(2),
+      G: +((100 * olPressCnt.G.p) / Math.max(1, olPressCnt.G.n)).toFixed(2),
+      C: +((100 * olPressCnt.C.p) / Math.max(1, olPressCnt.C.n)).toFixed(2),
+    },
+    dlPassPressByPos: {
+      EDGE: +((100 * dlPressCnt.EDGE.p) / Math.max(1, dlPressCnt.EDGE.n)).toFixed(2),
+      INTERIOR_LINE: +((100 * dlPressCnt.INTERIOR_LINE.p) / Math.max(1, dlPressCnt.INTERIOR_LINE.n)).toFixed(2),
+    },
+    dlRunBackfieldPen05yPct: {
+      EDGE: +((100 * dlRunPen05.EDGE.h) / Math.max(1, dlRunPen05.EDGE.n)).toFixed(1),
+      INTERIOR_LINE: +((100 * dlRunPen05.INTERIOR_LINE.h) / Math.max(1, dlRunPen05.INTERIOR_LINE.n)).toFixed(1),
+    },
+    dlRunBackfieldPen10yPct: {
+      EDGE: +((100 * dlRunPen10.EDGE.h) / Math.max(1, dlRunPen10.EDGE.n)).toFixed(1),
+      INTERIOR_LINE: +((100 * dlRunPen10.INTERIOR_LINE.h) / Math.max(1, dlRunPen10.INTERIOR_LINE.n)).toFixed(1),
+    },
+    runYpcByScheme,
+    olRatingSpread78to93: {
+      ol78PressPct: ol78.p.pressurePct,
+      ol93PressPct: ol93.p.pressurePct,
+      pressSpreadPct: +(ol78.p.pressurePct - ol93.p.pressurePct).toFixed(2),
+      sackSpreadPct: +(ol78.p.sackPct - ol93.p.sackPct).toFixed(2),
+      rushYpcSpread: +(ol93.r.meanYards - ol78.r.meanYards).toFixed(2),
+      stuffSpreadPct: +(ol78.r.stuffPct - ol93.r.stuffPct).toFixed(2),
+    },
   };
 
   const ballFlightGt085Pct = ballFlightDurs.length
@@ -1307,7 +1574,13 @@ async function runBdb2027Mode(
 
   console.log(`\n[Mode 1: BDB 2027 10 Hz Combine-to-Pro Replay] STATUS: BDB_10HZ_EXECUTED (${allCsvs.length} CSVs, ${ppRows} total / ${cleanPpRows} REG+POST clean player-plays, ${playsReplayed} trajectories)`);
   console.log(
-    `  Replay Checks (Zero Fudge Factors @ 1.0s/2.0s): L1_Pocket1sMAE=${replayChecks.l1PocketDepthMaeYds}y | L1_Pocket2sMAE=${replayChecks.l1PocketDepth2sMaeYds}y | L2_PassRush1sMAE=${replayChecks.l2PassRushMaeYds}y | L3_RunOL1sMAE=${replayChecks.l3RunDispMaeYds}y | C1_ShellDrift1sMAE=${replayChecks.c1ShellDriftMaeYds}y | C2_TgtCovSepRMSE=${replayChecks.c2ManSepRmseYds}y | WR1sMAE=${replayChecks.wr1sDispMaeYds}y`
+    `  Replay Checks (2D @ 1.0s/2.0s/2.5s): L1_Pocket1s=${replayChecks.l1PocketDepthMaeYds}y / 2s=${replayChecks.l1PocketDepth2sMaeYds}y / 2.5s=${replayChecks.l1PocketDepth25sMaeYds}y / Width2s=${replayChecks.l1PocketWidth2sMaeYds}y | L2_PassRush1s=${replayChecks.l2PassRushMaeYds}y / 2s=${replayChecks.l2PassRush2sMaeYds}y / Width2s=${replayChecks.l2PassRushWidth2sMaeYds}y | L3_RunOL1s=${replayChecks.l3RunDispMaeYds}y / Lat1.5s=${replayChecks.l3RunOlLat15sMaeYds}y | L4_RunDLPen1s=${replayChecks.l4RunDlPen1sMaeYds}y | C1_Shell1s=${replayChecks.c1ShellDriftMaeYds}y | C2_CovSep=${replayChecks.c2ManSepRmseYds}y | WR1s=${replayChecks.wr1sDispMaeYds}y`
+  );
+  console.log(
+    `  [Deep Trench Audit] Tick1Engage: Pass=${trenchDeepAudit.tick1OlEngagedPassPct}% Run=${trenchDeepAudit.tick1OlEngagedRunPct}% | OL PressAllow: T=${trenchDeepAudit.olPassPressByPos.T}% G=${trenchDeepAudit.olPassPressByPos.G}% C=${trenchDeepAudit.olPassPressByPos.C}% (BDB: 9.8/7.8/5.8%) | DL Press: EDGE=${trenchDeepAudit.dlPassPressByPos.EDGE}% DT=${trenchDeepAudit.dlPassPressByPos.INTERIOR_LINE}% (BDB: 11.0/7.3%)`
+  );
+  console.log(
+    `  [Deep Trench Run & Spread] DL Pen<=-1y: EDGE=${trenchDeepAudit.dlRunBackfieldPen10yPct.EDGE}% DT=${trenchDeepAudit.dlRunBackfieldPen10yPct.INTERIOR_LINE}% | OL 78->93 Spread: Press=${trenchDeepAudit.olRatingSpread78to93.pressSpreadPct}% (${trenchDeepAudit.olRatingSpread78to93.ol78PressPct}%->${trenchDeepAudit.olRatingSpread78to93.ol93PressPct}%, NFL Bot5-Top5=13.7%) Sack=${trenchDeepAudit.olRatingSpread78to93.sackSpreadPct}% (NFL=5.4%) RushYPC=+${trenchDeepAudit.olRatingSpread78to93.rushYpcSpread} (NFL=1.30)`
   );
   console.log(
     `  BDB 2027 Clean Benchmarks: Cushion=${bdb2027Summary.playerPlayBenchmarks.cushionOverallMean}y (Man ${bdb2027Summary.playerPlayBenchmarks.cushionManMean}y / Zone ${bdb2027Summary.playerPlayBenchmarks.cushionZoneMean}y) | TargetedSep=${bdb2027Summary.playerPlayBenchmarks.targetedSeparationOverallMean}y (Man ${bdb2027Summary.playerPlayBenchmarks.targetedSeparationManMean}y / Zone ${bdb2027Summary.playerPlayBenchmarks.targetedSeparationZoneMean}y) | AllSep=${bdb2027Summary.playerPlayBenchmarks.separationOverallMean}y | YAC=${bdb2027Summary.playerPlayBenchmarks.yacMean}y | Flight=${bdb2027Summary.playerPlayBenchmarks.ballFlightMeanSec}s (>0.85s: ${ballFlightGt085Pct}%) | TTP=${bdb2027Summary.playerPlayBenchmarks.timeToPressureMean}s`
@@ -1318,6 +1591,7 @@ async function runBdb2027Mode(
     filesDetected: allCsvs.length,
     kinematicsSummary,
     replayChecks,
+    trenchDeepAudit,
     bdb2027Summary,
   };
 }
@@ -1330,11 +1604,34 @@ async function runBdb10HzMode(engine: All22KinematicEngine): Promise<{
     playsReplayed: number;
     l1PocketDepthMaeYds: number | null;
     l1PocketDepth2sMaeYds: number | null;
+    l1PocketDepth25sMaeYds?: number | null;
+    l1PocketWidth2sMaeYds?: number | null;
     l2PassRushMaeYds: number | null;
+    l2PassRush2sMaeYds?: number | null;
+    l2PassRushWidth2sMaeYds?: number | null;
     l3RunDispMaeYds: number | null;
+    l3RunOlLat15sMaeYds?: number | null;
+    l4RunDlPen1sMaeYds?: number | null;
     c1ShellDriftMaeYds: number | null;
     c2ManSepRmseYds: number | null;
     wr1sDispMaeYds: number | null;
+  };
+  trenchDeepAudit?: {
+    tick1OlEngagedPassPct: number;
+    tick1OlEngagedRunPct: number;
+    olPassPressByPos: Record<'T' | 'G' | 'C', number>;
+    dlPassPressByPos: Record<'EDGE' | 'INTERIOR_LINE', number>;
+    dlRunBackfieldPen05yPct: Record<'EDGE' | 'INTERIOR_LINE', number>;
+    dlRunBackfieldPen10yPct: Record<'EDGE' | 'INTERIOR_LINE', number>;
+    runYpcByScheme: Record<string, { meanYpc: number; stuffPct: number }>;
+    olRatingSpread78to93: {
+      ol78PressPct: number;
+      ol93PressPct: number;
+      pressSpreadPct: number;
+      sackSpreadPct: number;
+      rushYpcSpread: number;
+      stuffSpreadPct: number;
+    };
   };
   bdb2027Summary?: Bdb2027Summary;
 }> {

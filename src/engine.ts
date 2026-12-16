@@ -136,6 +136,7 @@ export interface DefResponsibilityOption {
   gap?: GapOrSetCode;
   stuntCrossTargetX?: number;
   manTargetId?: string;
+  disguiseLabel?: string;
 }
 
 export interface SimFieldContext {
@@ -479,6 +480,8 @@ export interface SimAgent {
     awareness: number;  // Scan & combo timing
   };
   blockRating?: number; // Explicit contact/trench blocking skill & mass leverage (40-99), separated from ballcarrier power
+  weightLbs?: number; // Physical player mass in pounds (defaults to BDB 2027 positional mean if omitted)
+  armLengthIn?: number; // Arm reach in inches (defaults to Combine positional mean if omitted)
   assignment: BlockerAssignment;
   defAssignment?: {
     role: DefRoleType;
@@ -511,6 +514,8 @@ export interface SimAgent {
   stallTicks?: number;
   isShedding?: boolean;
   repBonus?: number; // Snap-level execution / jump-timing modifier
+  leverageNoiseState?: number; // Persistent OU/AR(1) hand-fighting micro-fluctuation state
+  rushProgress?: number; // Continuous cumulative pass-rush / run-shed progress meter [0..1+]
   chosenLaneOffset?: number; // Ball carrier hysteresis lane offset
   caughtAtTimeSec?: number;
   waypointOriginX?: number;
@@ -612,6 +617,57 @@ export class All22KinematicEngine {
   // Biomechanical turf cleat friction & acceleration limits
   private readonly maxLateralGs = 0.88; // ~8.6 m/s^2 = 9.4 yds/s^2 (matching 10 Hz active-play p99)
   private readonly maxTurnRateRadSec = 4.6; // maximum high-speed angular velocity on turf
+
+  /**
+   * Resolves player physical mass (lbs) and arm length (inches) from explicit scouting metadata
+   * or empirical BDB 2027 / NFL Combine positional averages.
+   */
+  private getAgentPhysicalTraits(agent: SimAgent): { weightLbs: number; armLengthIn: number } {
+    const pos = agent.pos.toUpperCase();
+    let defaultWt = 210;
+    let defaultArm = 31.8;
+    if (['LT', 'RT', 'OT', 'T'].includes(pos)) {
+      defaultWt = 318;
+      defaultArm = 34.2;
+    } else if (['LG', 'RG', 'OG', 'G', 'OL'].includes(pos)) {
+      defaultWt = 316;
+      defaultArm = 33.3;
+    } else if (['C', 'OC'].includes(pos)) {
+      defaultWt = 306;
+      defaultArm = 32.6;
+    } else if (['NT', '0T'].includes(pos)) {
+      defaultWt = 326;
+      defaultArm = 33.4;
+    } else if (['DT', 'DT1', 'DT2', '3T', '4I'].includes(pos)) {
+      defaultWt = 308;
+      defaultArm = 33.3;
+    } else if (['DE', 'LDE', 'RDE', 'EDGE', 'EDGE1', 'EDGE2', 'LOLB', 'ROLB'].includes(pos)) {
+      defaultWt = 264;
+      defaultArm = 33.8;
+    } else if (['TE', 'FB'].includes(pos)) {
+      defaultWt = 250;
+      defaultArm = 33.0;
+    } else if (['LB', 'ILB', 'MLB', 'WLB', 'SLB', 'WILL', 'MIKE', 'SAM', 'OLB'].includes(pos)) {
+      defaultWt = 236;
+      defaultArm = 32.3;
+    } else if (pos === 'QB') {
+      defaultWt = 220;
+      defaultArm = 32.0;
+    } else if (pos === 'RB') {
+      defaultWt = 216;
+      defaultArm = 31.4;
+    } else if (['SS', 'FS', 'S'].includes(pos)) {
+      defaultWt = 205;
+      defaultArm = 31.6;
+    } else if (['CB', 'CB1', 'CB2', 'NI', 'NCB', 'DB', 'WR', 'WR1', 'WR2', 'SL', 'SLOT'].includes(pos)) {
+      defaultWt = 191;
+      defaultArm = 31.5;
+    }
+    return {
+      weightLbs: agent.weightLbs ?? defaultWt,
+      armLengthIn: agent.armLengthIn ?? defaultArm,
+    };
+  }
 
   /**
    * Maps player position mass tier + speed/accel ratings to empirical NFL Combine / BDB 2027 10 Hz
@@ -759,6 +815,8 @@ export class All22KinematicEngine {
         stallTicks: 0,
         isShedding: false,
         repBonus,
+        leverageNoiseState: 0,
+        rushProgress: 0,
         chosenLaneOffset: 0,
         caughtAtTimeSec: undefined,
         waypointOriginX: undefined,
@@ -1084,6 +1142,8 @@ export class All22KinematicEngine {
         stallTicks: 0,
         isShedding: false,
         repBonus,
+        leverageNoiseState: 0,
+        rushProgress: 0,
         chosenLaneOffset: 0,
         caughtAtTimeSec: undefined,
         waypointOriginX: undefined,
@@ -1711,7 +1771,9 @@ export class All22KinematicEngine {
           const dx = b.x - a.x;
           const dy = b.y - a.y;
           const d = Math.hypot(dx, dy);
-          const minSep = a.side === b.side ? 0.68 : 0.62;
+          const mutuallyEngaged = a.engagedWithId === b.id || b.engagedWithId === a.id;
+          // BDB 2027 10 Hz: engaged opposing OL-DL torsos overlap down to ~0.50y (p10=0.496y) on dip/rip bends
+          const minSep = a.side === b.side ? 0.68 : mutuallyEngaged ? 0.50 : 0.62;
           if (d < minSep) {
             const overlap = (minSep - d) * 0.52;
             const ux = d > 1e-4 ? dx / d : i % 2 === 0 ? 1 : -1;
@@ -1848,8 +1910,11 @@ export class All22KinematicEngine {
         }
         comboClimberDesignated.add(grp[0].id);
       } else if (grp.length === 1) {
-        // Solo combo assignment only climbs if no down lineman is in his immediate face
-        comboClimberDesignated.add(grp[0].id);
+        // Solo combo assignment ONLY climbs if no 1st-level down lineman is in his face (never abandon an unpartnered DT/3T!)
+        const soloPrimary = this.resolveRunBlockTarget(grp[0], defAgents, 'PRIMARY');
+        if (!soloPrimary || soloPrimary.startY > 2.2) {
+          comboClimberDesignated.add(grp[0].id);
+        }
       }
     }
 
@@ -1926,26 +1991,30 @@ export class All22KinematicEngine {
 
         case 'PASS_SET': {
           locomotionMode = 'FOOTWORK';
-          speedCap = Math.min(maxSpeedYps * 0.72, 4.6);
+          const posUp = off.pos.toUpperCase();
+          const isTackle = ['LT', 'RT', 'T', 'OT'].includes(posUp);
+          const isGuard = ['LG', 'RG', 'G', 'OG'].includes(posUp);
+          speedCap = Math.min(maxSpeedYps * (isTackle ? 0.78 : 0.68), isTackle ? 5.0 : 4.2);
 
           // On play-action plays, linemen punch low-hat briefly (0.25s) to sell the run without conceding pass-set anchor
           if (qb?.playAction?.enabled && timeSec < 0.25) {
             locomotionMode = 'SPRINT';
-            speedCap = maxSpeedYps * 0.65;
+            speedCap = maxSpeedYps * 0.62;
             goalX = off.startX;
-            goalY = off.startY + 0.15;
+            goalY = off.startY + 0.14;
             break;
           }
           const offset = GAP_X_COORDS[asg.gapOrSet] || GAP_X_COORDS.VERTICAL_DEEP;
-          const posUp = off.pos.toUpperCase();
+          const qbDepthRef = qb ? Math.min(-3.8, qb.y) : -4.8;
+          // BDB 2027 unclamped pass-pro pocket horseshoe: OTs set deep (-4.8..-5.8y) to protect edge arc, IOL anchors compact early then yields smoothly
           const defaultSetDy =
             asg.gapOrSet === 'JUMP_SET'
-              ? -0.95
-              : ['LT', 'RT', 'T', 'OT'].includes(posUp)
-              ? -3.1
-              : ['LG', 'RG', 'G', 'OG'].includes(posUp)
-              ? -2.2
-              : -2.0;
+              ? -1.25
+              : isTackle
+              ? Math.max(-5.8, Math.min(-4.4, qbDepthRef - 0.55 - off.startY))
+              : isGuard
+              ? Math.max(-4.1, Math.min(-3.1, qbDepthRef + 1.15 - off.startY))
+              : Math.max(-3.9, Math.min(-3.0, qbDepthRef + 1.25 - off.startY));
           const setX = off.startX + offset.dx * (off.startX < 0 ? 1 : -1);
           const setY =
             off.startY +
@@ -1954,30 +2023,30 @@ export class All22KinematicEngine {
               : offset.dy);
 
           const targetDef = this.resolveBlockerTarget(off, defAgents, prevEngagedMap);
-          const posKickScale = ['LT', 'RT', 'T', 'OT'].includes(posUp)
-            ? 1.15
-            : ['C', 'OC'].includes(posUp)
-            ? 0.95
-            : 0.80;
-          const desiredKickY = Math.max(setY, off.startY - 0.95 * posKickScale * Math.pow(timeSec, 1.45));
-          if (targetDef && Math.hypot(targetDef.x - off.x, targetDef.y - off.y) < 6.8) {
+          // Match BDB 2027 10 Hz early-to-late vertical kick curves:
+          // T: -1.11y@1s, -3.40y@2s, -4.92y@3s | G: -0.66y@1s, -2.49y@2s, -3.85y@3s | C: -0.98y@1s, -2.64y@2s, -3.75y@3s
+          const kickDepthRate = isTackle ? 1.38 : isGuard ? 0.86 : 1.02;
+          const kickExp = isTackle ? 1.32 : isGuard ? 1.48 : 1.30;
+          const desiredKickY = Math.max(setY, off.startY - kickDepthRate * Math.pow(Math.max(0, timeSec - 0.08), kickExp));
+          if (targetDef && Math.hypot(targetDef.x - off.x, targetDef.y - off.y) < 7.2) {
             const biasShift =
               asg.leverage === 'INSIDE_OUT'
-                ? -Math.sign(targetDef.x || 1) * 0.30
+                ? -Math.sign(targetDef.x || 1) * 0.28
                 : asg.leverage === 'OUTSIDE_IN'
-                ? Math.sign(targetDef.x || 1) * 0.30
+                ? Math.sign(targetDef.x || 1) * 0.28
                 : 0;
-            // Mirror rusher laterally within pass-pro sector while kick-sliding to pass set depth
+            // Mirror rusher laterally across realistic tackle arc width (+/-3.3y) or interior corridor (+/-2.4y)
+            const maxMirrorSpan = isTackle ? 3.3 : 2.4;
             const lateralIntercept =
               targetDef.x > 0
-                ? Math.min(targetDef.x + biasShift, off.startX + 2.4)
-                : Math.max(targetDef.x + biasShift, off.startX - 2.4);
+                ? Math.min(targetDef.x + biasShift, off.startX + maxMirrorSpan)
+                : Math.max(targetDef.x + biasShift, off.startX - maxMirrorSpan);
             goalX = lateralIntercept;
-            // Kick back naturally along pass-pro depth instead of stepping forward into LOS
+            const rusherLeadBuffer = isTackle ? 0.95 : 0.72;
             goalY =
               asg.gapOrSet === 'JUMP_SET'
-                ? Math.min(off.startY + 0.15, Math.max(setY, targetDef.y - 0.75))
-                : Math.min(off.startY - 0.15, Math.max(setY, Math.min(desiredKickY, targetDef.y - 0.85)));
+                ? Math.min(off.startY + 0.10, Math.max(setY, targetDef.y - 0.78))
+                : Math.min(off.startY - 0.12, Math.max(setY, Math.min(desiredKickY, targetDef.y - rusherLeadBuffer)));
           } else {
             goalX = setX;
             goalY = desiredKickY;
@@ -2009,15 +2078,23 @@ export class All22KinematicEngine {
           const primaryDef = this.resolveRunBlockTarget(off, defAgents, 'PRIMARY');
           const secondaryDef = this.resolveRunBlockTarget(off, defAgents, 'SECONDARY');
           const isDesignatedClimber = comboClimberDesignated.has(off.id);
+          const partnerControlsPrimary = Boolean(
+            primaryDef &&
+              prevEngagedMap.get(primaryDef.id) &&
+              prevEngagedMap.get(primaryDef.id) !== off.id
+          );
+          const climbTriggerSec = partnerControlsPrimary
+            ? Math.max(0.32, asg.climbOrChipDelaySec * 0.68)
+            : asg.climbOrChipDelaySec;
           const climbing =
-            timeSec >= asg.climbOrChipDelaySec &&
+            timeSec >= climbTriggerSec &&
             isDesignatedClimber &&
             secondaryDef !== null;
 
           const targetDef = climbing ? secondaryDef : primaryDef || secondaryDef;
           if (targetDef) {
-            goalX = targetDef.x + targetDef.vx * 0.20;
-            goalY = targetDef.y - 0.25;
+            goalX = targetDef.x + targetDef.vx * (climbing ? 0.28 : 0.18);
+            goalY = targetDef.y - (climbing ? 0.15 : 0.25);
           }
           break;
         }
@@ -2026,16 +2103,16 @@ export class All22KinematicEngine {
           const gapCoord = GAP_X_COORDS[asg.gapOrSet] || GAP_X_COORDS.B_RIGHT;
           const reachDir = Math.sign(gapCoord.dx - off.startX) || (asg.leverage === 'OUTSIDE_IN' ? -1 : 1);
           const isPlayActionHinge = Boolean(qb?.playAction?.enabled);
-          if (timeSec < 0.35) {
-            // Lateral zone reach step (PA sells run step while keeping torso at LOS)
-            goalX = off.startX + reachDir * (isPlayActionHinge ? 0.75 : 1.1);
-            goalY = isPlayActionHinge ? Math.min(0.15, off.startY + 0.35) : off.startY + 0.35;
+          if (timeSec < (isPlayActionHinge ? 0.30 : 0.48)) {
+            // Authentic lateral zone bucket/reach step (BDB 2027 run |dx| ~1.2y@1s, ~2.1y@1.5s)
+            goalX = off.startX + reachDir * (isPlayActionHinge ? 0.80 : 2.05);
+            goalY = isPlayActionHinge ? Math.min(0.15, off.startY + 0.25) : off.startY + 0.55;
           } else {
             const nearestInSector = this.findNearestDefenderNear(
               defAgents,
-              off.x + reachDir * 0.6,
-              off.y + 0.6,
-              2.8
+              off.x + reachDir * 0.85,
+              off.y + 0.70,
+              3.0
             );
             if (isPlayActionHinge) {
               // Play-action hinge: anchor pass-pro wall strictly behind/at LOS (never illegal man downfield)
@@ -2047,11 +2124,12 @@ export class All22KinematicEngine {
                 goalY = Math.max(-1.05, off.startY - 0.35);
               }
             } else if (nearestInSector) {
-              goalX = nearestInSector.x + reachDir * 0.25;
-              goalY = nearestInSector.y - 0.20;
+              // Overtake play-side shoulder cleanly to create outside/cutback daylight lane (Outside Zone reach)
+              goalX = nearestInSector.x + reachDir * 0.62;
+              goalY = nearestInSector.y - 0.12;
             } else {
-              goalX = gapCoord.dx;
-              goalY = off.y + 1.2;
+              goalX = off.x + reachDir * 1.4;
+              goalY = off.y + 1.5;
             }
           }
           break;
@@ -2059,9 +2137,16 @@ export class All22KinematicEngine {
 
         case 'PULL_LEAD':
         case 'PULL_TRAP': {
-          const wpTarget = this.followWaypoints(off, timeSec, maxSpeedYps * 0.92);
-          // Only look to kick out / lead block once the puller clears the center/guard exchange
-          const clearedTrenchExchange = timeSec > 0.45 && Math.abs(off.x - off.startX) > 1.6;
+          // Only cross-line pullers (lateral waypoint span >= 1.8y) execute open-step pull behind center;
+          // short-kickout TE/FB trap blocks engage immediately on LOS!
+          const isTruePull = asg.waypoints.some((w) => Math.abs(w.x - off.startX) >= 1.80);
+          if (isTruePull && timeSec < 0.38) {
+            locomotionMode = 'FOOTWORK';
+            speedCap = Math.min(maxSpeedYps * 0.95, 6.2);
+          }
+          const wpTarget = this.followWaypoints(off, isTruePull ? timeSec + 0.14 : timeSec, maxSpeedYps * 0.98);
+          // Only look to kick out / lead block once a true puller clears the center/guard exchange
+          const clearedTrenchExchange = !isTruePull || (timeSec > 0.36 && Math.abs(off.x - off.startX) > 1.30);
           if (clearedTrenchExchange) {
             const explicitTgt = asg.primaryTargetId
               ? defAgents.find((d) => d.id === asg.primaryTargetId)
@@ -2165,7 +2250,17 @@ export class All22KinematicEngine {
               return !isHeld;
             })
             .sort((a, b) => {
-              // Priority 1: Declared Mike / Primary Target
+              // Priority 0: Any genuinely UNBLOCKED active blitzer crashing the pocket (fixes SS edge blitz free-run!)
+              const isUnblockedBlitz = (d: SimAgent) => {
+                const r = d.defAssignment?.role ?? '';
+                const blitzRole = ['BLITZ_A', 'BLITZ_EDGE', 'BLITZ_RUN_GAP', 'CROSS_DOG', 'BLITZ_EDGE_CRASH'].includes(r);
+                return blitzRole && !prevEngagedMap.get(d.id);
+              };
+              const aUB = isUnblockedBlitz(a);
+              const bUB = isUnblockedBlitz(b);
+              if (aUB && !bUB) return -1;
+              if (bUB && !aUB) return 1;
+              // Priority 1: Declared Mike / Primary Target (if actually rushing & unblocked)
               if (designatedMike) {
                 if (a.id === designatedMike) return -1;
                 if (b.id === designatedMike) return 1;
@@ -2193,9 +2288,11 @@ export class All22KinematicEngine {
             goalY = ballState.targetY;
           } else if (urgentThreats.length > 0) {
             const threat = urgentThreats[0];
-            speedCap = maxSpeedYps * 0.90;
-            goalX = threat.x * 0.75 + qbRef.x * 0.25;
-            goalY = Math.max(qbRef.y + 0.9, Math.min(-0.4, threat.y - 0.45));
+            const distToThreat = Math.hypot(threat.x - off.x, threat.y - off.y);
+            locomotionMode = distToThreat > 1.8 ? 'SPRINT' : 'FOOTWORK';
+            speedCap = maxSpeedYps * 0.96;
+            goalX = threat.x * 0.80 + qbRef.x * 0.20;
+            goalY = Math.max(qbRef.y + 0.9, Math.min(-0.2, threat.y - 0.45));
           } else if (timeSec >= 1.65 && asg.waypoints.length > 0) {
             // Check-release to outlet route if no blitzers threaten the pocket
             locomotionMode = 'SPRINT';
@@ -2264,9 +2361,12 @@ export class All22KinematicEngine {
                 const isPinned = Boolean(prevEngagedMap.get(d.id) && d.leverageScore < 0.16);
                 if (isPinned) {
                   if (dist < minBlockedDist) minBlockedDist = dist;
-                  // High-vision runners read the blocker's sealed hip and attack the crease beside a pinned defender
-                  if (!isPostCatchYac && dist >= 0.95 && dist <= 2.1) {
-                    sealedCreaseBonus += 0.18 * visionSkill;
+                  // High-vision runners avoid plowing directly into a blocked defender's torso (<0.95y)
+                  // and instead slice through the open crease (1.05..2.35y) beside the sealed hip!
+                  if (!isPostCatchYac && dist < 0.95) {
+                    sealedCreaseBonus -= 1.35 * visionSkill;
+                  } else if (!isPostCatchYac && dist >= 1.05 && dist <= 2.35) {
+                    sealedCreaseBonus += 0.24 * visionSkill;
                   }
                 } else {
                   if (dist < minUnblockedDist) minUnblockedDist = dist;
@@ -2515,16 +2615,31 @@ export class All22KinematicEngine {
           goalY = rushCarrier.y;
         }
       } else if (da.role === 'RUSH_GAP' || da.role === 'BLITZ_A') {
-        // True Gap-Attack Discipline: attack assigned gap/landmark first before bending on runner/QB
+        // True Gap-Attack Discipline + Play-Action Run-Key Hesitation + T/E Stunt Crasher Support
         const gapX = da.gap && GAP_X_COORDS[da.gap] ? GAP_X_COORDS[da.gap].dx : da.targetX;
         const isRunPlay = Boolean(ballCarrier);
-        if (
-          def.y > (isRunPlay ? -0.35 : 0.0) &&
-          timeSec < (isRunPlay ? 0.48 : 0.32)
+        const paDlKeyDur =
+          !isRunPlay && qb?.playAction?.enabled && da.role === 'RUSH_GAP'
+            ? Math.max(0.24, Math.min(0.44, 0.36 + (86 - def.ratings.awareness) * 0.006))
+            : 0;
+        if (paDlKeyDur > 0 && timeSec < paDlKeyDur) {
+          // Play-action DL read step: hold gap leverage against low-hat run fake before converting to pass rush
+          defLocomotion = 'FOOTWORK';
+          const fakeX = qb?.playAction?.fakeGap ? GAP_X_COORDS[qb.playAction.fakeGap]?.dx ?? def.startX : def.startX;
+          goalX = def.startX * 0.78 + fakeX * 0.22;
+          goalY = Math.max(0.25, def.startY - 0.35);
+        } else if (!isRunPlay && da.stuntCrossTargetX !== undefined && timeSec < 0.72 && def.y > -1.4) {
+          // T/E or Interior Stunt Crasher: hard cross-face pick into adjacent gap
+          defLocomotion = 'SPRINT';
+          goalX = da.stuntCrossTargetX;
+          goalY = -1.2;
+        } else if (
+          def.y > (isRunPlay ? -0.85 : -0.25) &&
+          timeSec < (isRunPlay ? 0.58 : 0.34)
         ) {
           defLocomotion = 'SPRINT';
           goalX = gapX;
-          goalY = isRunPlay ? -1.2 : -0.3;
+          goalY = isRunPlay ? -1.75 : -0.55;
         } else if (rushCarrier) {
           goalX = rushCarrier.x;
           goalY = rushCarrier.y;
@@ -2610,15 +2725,16 @@ export class All22KinematicEngine {
           goalY = da.targetY;
         }
       } else if (da.role === 'CONTAIN_EDGE' || da.role === 'BLITZ_EDGE') {
-        const isEdgePauseOnPA =
-          qb?.playAction?.enabled &&
-          da.role === 'BLITZ_EDGE' &&
-          timeSec < 0.25 &&
-          def.y > 0.2;
+        const paEdgeKeyDur =
+          !ballCarrier && qb?.playAction?.enabled
+            ? Math.max(0.28, Math.min(0.50, (da.role === 'BLITZ_EDGE' ? 0.36 : 0.42) + (86 - def.ratings.awareness) * 0.006))
+            : 0;
+        const isEdgePauseOnPA = paEdgeKeyDur > 0 && timeSec < paEdgeKeyDur && def.y > 0.1;
+        const isStuntLooper = !ballCarrier && da.stuntCrossTargetX !== undefined;
         if (isEdgePauseOnPA) {
           defLocomotion = 'FOOTWORK';
-          goalX = def.startX * 0.9;
-          goalY = Math.max(0.2, def.startY - 0.8);
+          goalX = def.startX * 0.94;
+          goalY = Math.max(0.15, def.startY - 0.55);
         } else if (
           inFakeWindow &&
           fakeDecoy &&
@@ -2627,29 +2743,59 @@ export class All22KinematicEngine {
           defLocomotion = prime >= 0.15 ? 'SPRINT' : 'FOOTWORK';
           goalX = def.startX + Math.sign(def.startX || 1) * (1.2 + Math.max(0, prime) * 1.5);
           goalY = Math.max(-0.4, fakePtY + 0.8);
-        } else if (ballCarrier && ballCarrier.y < -0.8 && timeSec < 0.55) {
+        } else if (inFakeWindow && fakeDecoy) {
+          // Backside contain edge honors fake toss/exchange: when PRIMED, squeezes slightly inside along the heel line
+          // (letting OT wash him down on counter); when BURNED, holds firm outside contain!
+          defLocomotion = 'FOOTWORK';
+          const squeezeFrac = prime > 0 ? 0.16 * prime : 0.0;
+          goalX = def.startX * (1 - squeezeFrac);
+          goalY = Math.max(0.35, def.startY - (prime > 0 ? 0.20 : 0.65));
+        } else if (isStuntLooper && timeSec < 0.24) {
+          // T/E Twist Looper: one-beat outside hesitation to widen OT before looping inside crasher
+          defLocomotion = 'FOOTWORK';
+          goalX = def.startX + Math.sign(def.startX || 1) * 0.45;
+          goalY = Math.max(0.1, def.startY - 0.5);
+        } else if (isStuntLooper && def.y > -1.4 && timeSec < 1.15) {
+          defLocomotion = 'SPRINT';
+          goalX = da.stuntCrossTargetX!;
+          goalY = -2.2;
+        } else if (ballCarrier && ballCarrier.y < -0.5 && timeSec < 0.72) {
           if (inFakeRecovery) defLocomotion = 'FOOTWORK';
-          // Read RB mesh at LOS: squeeze inside against downhill runs, but fight across outside shoulder vs perimeter sweeps!
+          // Read RB mesh at LOS: penetrate aggressively into C-gap backfield (-1.35y, matching BDB EDGE -0.96y@1s!)
+          // while fighting across outside shoulder against wide perimeter sweeps/pin-pulls!
           const isSweepOutside =
-            (def.startX > 0 && ballCarrier.vx > 2.2) || (def.startX < 0 && ballCarrier.vx < -2.2);
-          if (isSweepOutside && timeSec >= 0.22 * (1 - 0.70 * realAnticipation)) {
+            (def.startX > 0 && ballCarrier.vx > 2.0) || (def.startX < 0 && ballCarrier.vx < -2.0);
+          if (isSweepOutside && timeSec >= 0.20 * (1 - 0.70 * realAnticipation)) {
             defLocomotion = inFakeRecovery ? 'FOOTWORK' : 'SPRINT';
             goalX =
               def.startX +
-              Math.sign(def.startX) * (realAnticipation > 0.25 ? 1.8 + 1.2 * realAnticipation : 1.8);
-            goalY = 0.25;
+              Math.sign(def.startX) * (realAnticipation > 0.25 ? 2.1 + 1.2 * realAnticipation : 2.1);
+            goalY = -0.35;
           } else {
-            defLocomotion = 'FOOTWORK';
-            goalX = def.startX * 0.92;
-            goalY = -0.25;
+            defLocomotion = inFakeRecovery ? 'FOOTWORK' : 'SPRINT';
+            goalX = def.startX * 0.88;
+            goalY = -1.45;
           }
         } else if (rushCarrier) {
           if (inFakeRecovery) defLocomotion = 'FOOTWORK';
           const isLeftSide = def.startX < 0;
-          if (def.y > rushCarrier.y + 0.8) {
+          const sideSign = isLeftSide ? -1 : 1;
+          // True NFL Edge Speed-Rush Arc (BDB 2027 EDGE: -1.78y@1s, -4.68y@2s, -6.13y@3s, |dx| 2.1-3.3y):
+          // Anchor arc width to the tackle box when QB is inside pocket; compress to contain leverage on outside rollouts!
+          const qbInPocket = Math.abs(rushCarrier.x) <= 2.4;
+          const arcOriginX = qbInPocket ? rushCarrier.x : Math.sign(rushCarrier.x) * 2.4;
+          const arcWidth = Math.max(2.9, Math.min(4.45, Math.abs(def.startX) * 0.92));
+          if (!ballCarrier && qbInPocket && def.y > rushCarrier.y + 1.55) {
+            goalX = arcOriginX + sideSign * arcWidth;
+            goalY = rushCarrier.y - 0.85;
+          } else if (!ballCarrier && !qbInPocket && def.y > rushCarrier.y + 0.85) {
+            // QB rolled outside pocket: maintain disciplined outside-shoulder contain without running out to sideline
+            goalX = rushCarrier.x + sideSign * 1.45;
+            goalY = rushCarrier.y - 0.45;
+          } else if (ballCarrier && def.y > rushCarrier.y + 0.6) {
             goalX = isLeftSide
-              ? Math.min(rushCarrier.x - 2.1, def.startX * 0.85)
-              : Math.max(rushCarrier.x + 2.1, def.startX * 0.85);
+              ? Math.min(rushCarrier.x - 1.4, def.startX * 0.85)
+              : Math.max(rushCarrier.x + 1.4, def.startX * 0.85);
             goalY = rushCarrier.y - 0.4;
           } else {
             goalX = rushCarrier.x;
@@ -2898,14 +3044,20 @@ export class All22KinematicEngine {
                 Math.abs(def.startX - ballCarrier.x) > 2.4 &&
                 Math.sign(def.startX) !== Math.sign(ballCarrier.vx || ballCarrier.x || 1) &&
                 ballCarrier.y < -0.9;
-              const outsideLeft = def.startX <= -4.5 && ballCarrier.vx < -1.5 && def.x <= ballCarrier.x + 1.0;
-              const outsideRight = def.startX >= 4.5 && ballCarrier.vx > 1.5 && def.x >= ballCarrier.x - 1.0;
+              const outsideLeft = def.startX <= -4.5 && ballCarrier.vx < -1.5 && def.x <= ballCarrier.x + 1.5;
+              const outsideRight = def.startX >= 4.5 && ballCarrier.vx > 1.5 && def.x >= ballCarrier.x - 1.5;
+              const widePerimeterRun = Math.abs(ballCarrier.vx) >= 2.4 && Math.abs(projX) >= 3.2;
               if (isBacksideLb) {
                 defLocomotion = 'FOOTWORK';
                 goalX = def.startX * 0.55 + projX * 0.45;
                 goalY = Math.max(2.3, Math.min(def.startY - 0.4, ballCarrier.y + 4.0));
+              } else if ((outsideLeft || outsideRight) && widePerimeterRun) {
+                // Perimeter force/overhang expands fast to set outside edge against wide pin-pull & toss sweeps
+                defLocomotion = inFakeRecovery ? 'FOOTWORK' : 'SPRINT';
+                goalX = outsideLeft ? Math.min(projX - 1.25, def.x - 0.8) : Math.max(projX + 1.25, def.x + 0.8);
+                goalY = Math.max(1.25, Math.min(def.startY - 0.8, ballCarrier.y + 2.6));
               } else {
-                goalX = outsideLeft ? Math.min(projX - 0.6, def.x) : outsideRight ? Math.max(projX + 0.6, def.x) : projX;
+                goalX = outsideLeft ? Math.min(projX - 0.75, def.x) : outsideRight ? Math.max(projX + 0.75, def.x) : projX;
                 goalY = Math.max(2.05, Math.min(def.startY - 0.5, ballCarrier.y + 3.5));
               }
             } else {
@@ -2917,7 +3069,42 @@ export class All22KinematicEngine {
                 : Math.max(0.45, ballCarrier.y + ballCarrier.vy * leadSec);
             }
           } else if (isDeepSafety) {
-            if (!runnerCrossedLos) {
+            // Play-side perimeter Cornerback & Quarters/Alley Force Safety:
+            // Mirror outside-in under control at fit depth (y>=2.4) while RB is behind LOS (prevents CB2 southward overshoot!),
+            // then trigger full-speed closing intercept once RB crosses LOS!
+            const carrierSide = Math.sign(ballCarrier.x || ballCarrier.vx || 1);
+            const isPlaySideCorner =
+              Math.abs(def.startX) >= 10.0 &&
+              Math.sign(def.startX) === carrierSide &&
+              (Math.abs(ballCarrier.x) >= 3.6 || Math.abs(ballCarrier.vx) >= 2.6);
+            const isPlaySideAlleySafety =
+              Math.abs(def.startX) >= 5.2 &&
+              Math.abs(def.startX) < 10.0 &&
+              Math.sign(def.startX) === carrierSide &&
+              (Math.abs(ballCarrier.x) >= 4.2 || Math.abs(ballCarrier.vx) >= 3.0);
+            if (isPlaySideCorner || isPlaySideAlleySafety) {
+              const distToRb = Math.hypot(ballCarrier.x - def.x, ballCarrier.y - def.y);
+              const forceSign = def.startX > 0 ? 1 : -1;
+              if (!runnerCrossedLos) {
+                // Controlled outside-in force fit: stay square above y=2.4 and NEVER cross inside a wide-bouncing runner!
+                defLocomotion = distToRb > 5.5 ? 'SPRINT' : 'FOOTWORK';
+                const leadX = isPlaySideCorner ? 0.44 : 0.28;
+                const outsideMargin = isPlaySideCorner ? 1.55 : 0.85;
+                const rawForceX = ballCarrier.x + ballCarrier.vx * leadX + forceSign * outsideMargin;
+                const edgeFloorX = isPlaySideCorner
+                  ? forceSign > 0
+                    ? Math.max(rawForceX, ballCarrier.x + 2.1)
+                    : Math.min(rawForceX, ballCarrier.x - 2.1)
+                  : rawForceX;
+                goalX = Math.max(-24.5, Math.min(24.5, edgeFloorX));
+                goalY = Math.max(isPlaySideCorner ? 2.4 : 2.8, Math.min(def.startY - 0.8, ballCarrier.y + 3.8));
+              } else {
+                const leadT = Math.min(0.32, Math.max(0.06, distToRb / 9.4));
+                defLocomotion = 'SPRINT';
+                goalX = Math.max(-24.5, Math.min(24.5, ballCarrier.x + ballCarrier.vx * leadT + forceSign * 0.45));
+                goalY = Math.max(ballCarrier.y + 0.45, ballCarrier.y + Math.max(0, ballCarrier.vy * leadT));
+              }
+            } else if (!runnerCrossedLos) {
               // Deep alley safety approaches under control (stays square above y=4.5 instead of overshooting at -7 yd/s!)
               defLocomotion = realAnticipation >= 0.45 ? 'SPRINT' : 'FOOTWORK';
               goalX = ballCarrier.x + ballCarrier.vx * (0.25 + 0.10 * realAnticipation);
@@ -3141,7 +3328,7 @@ export class All22KinematicEngine {
       this.steerAgentToward(def, goalX, goalY, maxSpeedYps, defLocomotion, -Math.PI / 2, timeSec);
     }
 
-    // 3. Resolve Trench & Open-Field Blocking Contact Impulses with Shed Dynamics
+    // 3. Resolve Trench & Open-Field Blocking Contact Impulses with Continuous Shed Dynamics
     const blockerRoles: BlockRoleType[] = [
       'PASS_SET',
       'MAN_BLOCK',
@@ -3174,18 +3361,35 @@ export class All22KinematicEngine {
       if (off.recoveryDelay && off.recoveryDelay > 0) {
         continue; // Blocker recovering from shed move cannot instantly latch back on
       }
+      // Cross-line pulling guards/tackles (lateral waypoint span >= 1.8y) clear the trench exchange behind LOS
+      // before seeking kickout/lead contact; short-kickout TE/FB trap blocks engage immediately on LOS!
+      if (off.assignment.role === 'PULL_LEAD' || off.assignment.role === 'PULL_TRAP') {
+        const isTruePull = off.assignment.waypoints.some((w) => Math.abs(w.x - off.startX) >= 1.80);
+        const clearedExchange = !isTruePull || (timeSec > 0.36 && Math.abs(off.x - off.startX) > 1.30);
+        if (!clearedExchange) continue;
+      }
 
       let targetDef: SimAgent | null = null;
+      let comboClimbingPrimaryId: string | null = null;
       if (off.assignment.role === 'PASS_SET') {
         targetDef = this.resolveBlockerTarget(off, defAgents, prevEngagedMap);
       } else if (off.assignment.role === 'COMBO_CLIMB') {
         const isClimber = comboClimberDesignated.has(off.id);
-        const climbing = timeSec >= off.assignment.climbOrChipDelaySec && isClimber;
-        targetDef = this.resolveRunBlockTarget(
-          off,
-          defAgents,
-          climbing ? 'SECONDARY' : 'PRIMARY'
+        const primaryDef = this.resolveRunBlockTarget(off, defAgents, 'PRIMARY');
+        const secondaryDef = this.resolveRunBlockTarget(off, defAgents, 'SECONDARY');
+        const partnerControlsPrimary = Boolean(
+          primaryDef &&
+            prevEngagedMap.get(primaryDef.id) &&
+            prevEngagedMap.get(primaryDef.id) !== off.id
         );
+        const climbTriggerSec = partnerControlsPrimary
+          ? Math.max(0.32, off.assignment.climbOrChipDelaySec * 0.68)
+          : off.assignment.climbOrChipDelaySec;
+        const climbing = isClimber && timeSec >= climbTriggerSec && secondaryDef !== null;
+        if (climbing && primaryDef) {
+          comboClimbingPrimaryId = primaryDef.id;
+        }
+        targetDef = climbing ? secondaryDef : primaryDef || secondaryDef;
       } else if (off.assignment.role === 'MAN_BLOCK') {
         targetDef = this.resolveRunBlockTarget(off, defAgents, 'PRIMARY');
       } else if (off.assignment.primaryTargetId) {
@@ -3194,9 +3398,21 @@ export class All22KinematicEngine {
 
       let closestDef: SimAgent | null = null;
       const isPass = off.assignment.role === 'PASS_SET' || off.assignment.role === 'MAX_PROTECT_SCAN';
-      const reachRadius = isPass ? 1.22 : 1.28;
+      const { armLengthIn } = this.getAgentPhysicalTraits(off);
+      const armReachMod = Math.max(-0.04, Math.min(0.05, (armLengthIn - 33.2) * 0.015));
+      const wasEngagedWithTarget = Boolean(targetDef && prevEngagedMap.get(targetDef.id) === off.id);
+      // Stance clearance + hysteresis contact radius: prevents instant Tick-1 snap-gluing while allowing reliable pass-pro / blitz pickup & run sealing
+      const isScanPickup = off.assignment.role === 'MAX_PROTECT_SCAN';
+      const acquireRadius = (isScanPickup ? 1.18 : isPass ? 1.08 : 1.12) + armReachMod;
+      const sustainRadius = (isPass ? 1.26 : 1.30) + armReachMod;
+      const effectiveRadius =
+        timeSec < 0.15
+          ? 0.72
+          : wasEngagedWithTarget
+          ? sustainRadius
+          : acquireRadius;
 
-      if (targetDef && Math.hypot(targetDef.x - off.x, targetDef.y - off.y) <= reachRadius) {
+      if (targetDef && Math.hypot(targetDef.x - off.x, targetDef.y - off.y) <= effectiveRadius) {
         closestDef = targetDef;
       } else {
         const coverageRoles = [
@@ -3208,13 +3424,17 @@ export class All22KinematicEngine {
           'QUARTERS_MATCH',
           'ROBBER',
         ];
-        let minDist = 1.25;
+        let minDist = timeSec < 0.15 ? 0.72 : acquireRadius;
         for (const def of defAgents) {
+          // Climbing combo blocker must NOT re-latch back onto the primary DT his partner is overtaking!
+          if (comboClimbingPrimaryId && def.id === comboClimbingPrimaryId) continue;
           if (isPass && def.defAssignment && coverageRoles.includes(def.defAssignment.role)) continue;
           if (isPass && def.defAssignment?.role === 'MAN_COV' && def.y > 1.2) continue;
+          const prevEng = prevEngagedMap.get(def.id);
+          const defRadius = prevEng === off.id && timeSec >= 0.15 ? sustainRadius : minDist;
           const d = Math.hypot(def.x - off.x, def.y - off.y);
-          if (d < minDist) {
-            minDist = d;
+          if (d < defRadius) {
+            minDist = Math.min(minDist, d);
             closestDef = def;
           }
         }
@@ -3227,20 +3447,29 @@ export class All22KinematicEngine {
       }
     }
 
-    // Apply pairwise, double-team (Combo), and SHED dynamics
+    // Apply pairwise, double-team (Combo), mass-scaled contact & continuous OU/cumulative SHED dynamics
     for (const [defId, blockers] of defenderBlockerCount.entries()) {
       const def = defAgents.find((d) => d.id === defId);
       if (!def) continue;
 
       const isComboDouble = blockers.length >= 2;
-      const comboBonus = isComboDouble ? 1.28 : 1.0;
+      const { weightLbs: defWt } = this.getAgentPhysicalTraits(def);
+      const defPosUp = def.pos.toUpperCase();
+      const isEdgeDef = ['DE', 'LDE', 'RDE', 'EDGE', 'EDGE1', 'EDGE2', 'LOLB', 'ROLB'].includes(defPosUp);
+      const isDlOrEdgeDef = ['DT', 'NT', 'DT1', 'DT2', '3T', '0T', '4I', 'DE', 'LDE', 'RDE', 'EDGE', 'EDGE1', 'EDGE2', 'LOLB', 'ROLB'].includes(defPosUp);
+      const isLbDef = ['MLB', 'ILB', 'MIKE', 'WILL', 'SAM', 'OLB', 'WLB', 'SLB'].includes(defPosUp);
 
-      // Maintain continuous engagement timer only if defender was engaged last tick
+      // Maintain continuous engagement timer & persistent OU/AR(1) hand-fighting fluctuation (replaces 20 Hz i.i.d. cliff!)
       if (prevEngagedMap.get(def.id)) {
         def.engagedDuration = (def.engagedDuration || 0) + this.dt;
       } else {
         def.engagedDuration = this.dt;
       }
+      def.leverageNoiseState =
+        (def.leverageNoiseState ?? 0) * 0.86 +
+        (noiseAmp > 0 ? this.gaussianRandom() * 1.9 * noiseAmp : 0);
+
+      let shedTriggeredThisTick = false;
 
       for (const blk of blockers) {
         const dx = def.x - blk.x;
@@ -3257,19 +3486,25 @@ export class All22KinematicEngine {
           (blk.assignment.role === 'GAP_ZONE' && Boolean(qb?.playAction?.enabled)) ||
           (blk.assignment.role === 'MAN_BLOCK' && (!ballCarrier || Boolean(qb?.playAction?.enabled)));
 
+        // Calibrated double-team multiplier (BDB 2027: meaningful interior help without Tick-1 +24pt bulldoze)
+        const comboBonus = isComboDouble ? (isPassBlock ? 1.09 : 1.11) : 1.0;
+
         if (blk.assignment.leverage === 'INSIDE_OUT' && Math.abs(blk.x) < Math.abs(def.x)) {
-          hatBonus = isPassBlock ? 0.04 : 0.11;
+          hatBonus = isPassBlock ? 0.03 : 0.08;
         } else if (
           blk.assignment.leverage === 'OUTSIDE_IN' &&
           Math.abs(blk.x) > Math.abs(def.x)
         ) {
-          hatBonus = isPassBlock ? 0.04 : 0.11;
+          hatBonus = isPassBlock ? 0.03 : 0.08;
         } else if (blk.assignment.role === 'PULL_TRAP' || blk.assignment.role === 'PULL_LEAD') {
-          hatBonus = 0.22;
+          hatBonus = 0.16;
         }
 
         const blkRep = blk.repBonus || 0;
         const defRep = def.repBonus || 0;
+        const { weightLbs: blkWt } = this.getAgentPhysicalTraits(blk);
+        const massBonus = Math.max(-2.4, Math.min(2.4, (blkWt - defWt) * 0.025));
+
         const isPerimeterStalk = ['WR', 'SL'].includes(blk.pos) && blk.blockRating === undefined;
         const effBlockPwr = blk.blockRating !== undefined ? blk.blockRating : blk.ratings.power;
         const offBase = isPerimeterStalk
@@ -3277,61 +3512,65 @@ export class All22KinematicEngine {
           : effBlockPwr * 0.50 + blk.ratings.finesse * 0.34 + blk.ratings.awareness * 0.16;
 
         // Biomechanical & Positional Blocking Mismatch Physics:
-        // Pure QBs (pos === 'QB' or blockRating < 58) lack pad level, mass (215-232 lbs vs 270-lb DE),
-        // and punch technique to block DL/Edge rushers or downhill LBs 1v1!
         const isQbBlocker = blk.pos === 'QB' || (blk.blockRating !== undefined && blk.blockRating < 58);
-        const isDlOrEdgeDef = ['DT', 'NT', 'DE', 'EDGE'].includes(def.pos);
-        const isLbDef = ['MLB', 'ILB', 'MIKE', 'WILL', 'SAM', 'OLB'].includes(def.pos);
         let positionalMismatchPenalty = 0;
         if (isQbBlocker) {
           if (isDlOrEdgeDef) {
-            positionalMismatchPenalty = -42; // Suicidal 1v1 QB-on-DE/DL block: immediate ragdoll collapse
+            positionalMismatchPenalty = -44; // Immediate ragdoll collapse on QB-vs-DL 1v1
           } else if (isLbDef) {
-            positionalMismatchPenalty = -28; // Severe mismatch vs downhill LB
+            positionalMismatchPenalty = -30;
           } else {
-            positionalMismatchPenalty = -12; // Stalking DB in space
+            positionalMismatchPenalty = -14;
           }
         } else if (['WR', 'SL'].includes(blk.pos) && isDlOrEdgeDef && effBlockPwr < 80) {
-          // Standard WR (as opposed to a 240-lb TE/H-Back hybrid with blockRating >= 80) vs 270-lb DE
-          positionalMismatchPenalty = -22;
+          positionalMismatchPenalty = -24;
         } else if (['WR', 'SL'].includes(blk.pos) && isLbDef && effBlockPwr < 72 && !isComboDouble) {
-          positionalMismatchPenalty = -8;
+          positionalMismatchPenalty = -9;
         } else if (blk.pos === 'TE' && isDlOrEdgeDef && effBlockPwr < 82 && !isComboDouble) {
-          // Move TEs under 82 blockRating struggle 1v1 against 270-310lb DL/Edge
-          positionalMismatchPenalty = -Math.round((84 - effBlockPwr) * 0.40);
+          positionalMismatchPenalty = -Math.round((84 - effBlockPwr) * 0.45);
         }
 
-        // Authentic run-blocking snap-count & pad-level initiative (subtle first-step OL advantage,
-        // neutralized by high-awareness DL/LBs; calibrated to L3_RunOL1sMAE ~0.33y & ~18% NFL stuff rate)
         let runInitiativeBonus = 0;
         if (!isPassBlock && !isQbBlocker) {
-          const snapSurge = Math.max(0, 1.0 - timeSec / 0.50) * 0.35;
-          const defDiagCounter = Math.max(0, (def.ratings.awareness - 82) * 0.10);
+          const snapSurge = Math.max(0, 1.0 - timeSec / 0.45) * 0.40;
+          const defDiagCounter = Math.max(0, (def.ratings.awareness - 82) * 0.12);
           const sealBetweenCarrier =
             ballCarrier &&
             Math.sign(blk.x - ballCarrier.x) === Math.sign(def.x - blk.x) &&
             Math.abs(def.x - ballCarrier.x) > Math.abs(blk.x - ballCarrier.x)
-              ? 0.25
+              ? 0.28
               : 0;
           runInitiativeBonus = Math.max(0, snapSurge - defDiagCounter) + sealBetweenCarrier;
         }
 
-        const offScore =
-          (offBase + positionalMismatchPenalty + runInitiativeBonus + blkRep) *
+        // Static talent differential scaled to empirical NFL team dispersion (nflverse Bot-5 vs Top-5: ~13.7% press, ~1.3 YPC)
+        // while preserving full snap-level execution variance (blkRep - defRep) & positional mismatch cliffs
+        const staticOff =
+          (offBase + positionalMismatchPenalty + runInitiativeBonus + massBonus) *
           comboBonus *
           (1 + hatBonus);
-        const defScore =
+        const staticDef =
           def.ratings.power * 0.48 +
           def.ratings.finesse * 0.36 +
-          def.ratings.awareness * 0.16 +
-          defRep;
-        const tickNoise = noiseAmp > 0 ? (Math.random() - 0.5) * noiseAmp * 14 : 0;
-
-        const rushRatingBias = isPassBlock && !isComboDouble ? -3.5 : 0;
-        const netAdv = Math.max(
-          -1,
-          Math.min(1, (offScore - defScore + rushRatingBias + tickNoise) / 32)
-        );
+          def.ratings.awareness * 0.16;
+        const snapRepDelta = (blkRep - defRep) * 0.90;
+        // BDB 2027 Edge > Interior pass-rush win rate (EDGE 11.0% > DT 7.28%); on runs DL already gains
+        // authentic pre-contact penetration across the 1.6y standoff so engaged 1v1 stays near stalemate!
+        const rushRatingBias = isPassBlock
+          ? isComboDouble
+            ? 0
+            : isEdgeDef
+            ? -2.2
+            : -1.0
+          : isComboDouble
+          ? 0
+          : -0.7;
+        const rawDiff =
+          (staticOff - staticDef) * 0.40 +
+          snapRepDelta +
+          rushRatingBias +
+          (def.leverageNoiseState ?? 0);
+        const netAdv = Math.max(-1, Math.min(1, rawDiff / 24));
 
         blk.engagedWithId = def.id;
         def.engagedWithId = blk.id;
@@ -3339,143 +3578,171 @@ export class All22KinematicEngine {
         def.leverageScore = +(-netAdv).toFixed(2);
 
         // ---------------------------------------------------------------------
-        // SHEDDING DYNAMICS (Swim / Rip / Bull Disengagement)
-        // Calibrated to empirical NFL pocket sustain (~2.35s base pass / ~1.18s run)
-        // driven by defender power/finesse/awareness vs blocker sustain & double-team mass
+        // CONTINUOUS CUMULATIVE SHEDDING DYNAMICS (Replaces 20 Hz max-of-noise cliff!)
+        // Calibrated to BDB 2027: mean TTP ~2.8-3.0s, <2s press ~8-14%, EDGE press > DT press
         // ---------------------------------------------------------------------
-        const rawBaseShedTime = isPassBlock ? 1.14 : 1.18;
-        const baseShedTime =
-          isQbBlocker && isDlOrEdgeDef
-            ? 0.16
-            : isQbBlocker && isLbDef
-            ? 0.32
-            : rawBaseShedTime;
-        const leverageAccel = Math.max(
-          isPassBlock ? 0.37 : 0.38,
-          1.0 - Math.max(0, def.leverageScore) * (isPassBlock ? 0.60 : 0.60)
-        );
-        const defShedSkill = isPassBlock
-          ? def.ratings.finesse
-          : def.ratings.power * 0.45 + def.ratings.finesse * 0.35 + def.ratings.awareness * 0.20;
-        const blkSustainMod = isPassBlock
-          ? ((effBlockPwr * 0.4 + blk.ratings.finesse * 0.6 - 84) / 100) * 0.16
-          : ((effBlockPwr * 0.6 + blk.ratings.finesse * 0.4 - 84) / 100) * 0.25;
-        const shedDurationThreshold = Math.max(
-          isQbBlocker ? 0.14 : isPassBlock ? 0.50 : 0.52,
-          (baseShedTime + ((100 - defShedSkill) / 100) * (isPassBlock ? 0.56 : 0.40) + blkSustainMod) *
-            leverageAccel
-        );
-        const singleShed =
-          !isComboDouble &&
-          ((def.leverageScore >= (isPassBlock ? 0.08 : 0.07) &&
-            (def.engagedDuration || 0) >= shedDurationThreshold) ||
-            (!isPassBlock && def.leverageScore >= 0.02 && (def.engagedDuration || 0) >= 1.32));
-        const lateDoubleTeamShed =
-          isComboDouble &&
-          ((isPassBlock && def.leverageScore >= 0.0 && (def.engagedDuration || 0) >= 1.80) ||
-            (!isPassBlock && def.leverageScore >= 0.24 && (def.engagedDuration || 0) >= 1.20));
+        const qbRapid = isQbBlocker && isDlOrEdgeDef ? 7.0 : isQbBlocker && isLbDef ? 3.8 : 1.0;
+        if (!shedTriggeredThisTick) {
+          if (isPassBlock) {
+            const posShedBase = isEdgeDef ? 0.78 : 0.44;
+            const skillMod = Math.max(
+              0.65,
+              Math.min(1.45, 1.0 + (def.ratings.finesse - 85) * 0.009 - (blk.ratings.finesse - 85) * 0.007)
+            );
+            const winDrive = Math.max(0, def.leverageScore + 0.09);
+            const doubleDamp = isComboDouble ? 0.26 : 1.0;
+            def.rushProgress =
+              (def.rushProgress ?? 0) +
+              (this.dt * posShedBase * skillMod * doubleDamp * qbRapid * (0.10 + 0.42 * winDrive + 1.60 * winDrive * winDrive)) /
+                blockers.length;
+          } else {
+            const runShedBase = 0.56;
+            const defRunSkill = def.ratings.power * 0.50 + def.ratings.finesse * 0.30 + def.ratings.awareness * 0.20;
+            const runSkillMod = Math.max(0.65, Math.min(1.45, 1.0 + (defRunSkill - 85) * 0.009 - (effBlockPwr - 85) * 0.007));
+            const runWinDrive = Math.max(0, def.leverageScore + 0.10);
+            const doubleDamp = isComboDouble ? 0.36 : 1.0;
+            def.rushProgress =
+              (def.rushProgress ?? 0) +
+              (this.dt * runShedBase * runSkillMod * doubleDamp * qbRapid * (0.12 + 0.48 * runWinDrive + 1.25 * runWinDrive * runWinDrive)) /
+                blockers.length;
+          }
+        }
+
         const canShed =
-          (!def.shedCooldown || def.shedCooldown === 0) && (singleShed || lateDoubleTeamShed);
+          !shedTriggeredThisTick &&
+          (!def.shedCooldown || def.shedCooldown === 0) &&
+          (def.rushProgress ?? 0) >= 1.0;
 
         if (canShed) {
-          blk.engagedWithId = null;
+          shedTriggeredThisTick = true;
+          for (const b2 of blockers) {
+            b2.engagedWithId = null;
+            b2.recoveryDelay = isQbBlocker ? 0.85 : 0.42;
+          }
           def.engagedWithId = null;
           def.engagedDuration = 0;
-          def.shedCooldown = 0.85;
-          blk.recoveryDelay = isQbBlocker ? 0.85 : 0.45;
+          def.rushProgress = 0;
+          def.shedCooldown = 0.95;
           def.isShedding = true;
 
+          // Post-shed burst directly along QB/carrier closing vector (BDB 2027 post-shed DL speed mean = 3.66 yd/s)
           const targetCarrier = ballCarrier || qb;
           const slipSign =
-            targetCarrier && Math.abs(targetCarrier.x - blk.x) > 0.4
+            targetCarrier && Math.abs(targetCarrier.x - blk.x) > 0.35
               ? Math.sign(targetCarrier.x - blk.x)
               : def.x >= blk.x
               ? 1
               : -1;
-          const shedLateral = slipSign * 2.5;
-          const shedVy = isPassBlock ? -3.4 : targetCarrier && targetCarrier.y > def.y ? 2.8 : -3.2;
-          this.applyVelocityImpulse(def, shedLateral, shedVy, 16.0);
+          const toTgtX = targetCarrier ? targetCarrier.x - def.x : slipSign * 2.0;
+          const toTgtY = targetCarrier ? targetCarrier.y - def.y : isPassBlock ? -3.5 : -2.5;
+          const toTgtD = Math.max(0.5, Math.hypot(toTgtX, toTgtY));
+          const burstSpd = isPassBlock ? (isEdgeDef ? 4.35 : 3.75) : 3.65;
+          const shedVx = (toTgtX / toTgtD) * burstSpd * 0.72 + slipSign * 1.15;
+          const shedVy = (toTgtY / toTgtD) * burstSpd;
+          this.applyVelocityImpulse(def, shedVx, shedVy, 16.0);
 
-          def.fx = shedLateral * 1.5;
+          def.fx = shedVx * 1.4;
           def.fy = shedVy;
-          blk.fx = -shedLateral * 0.8;
+          blk.fx = -shedVx * 0.7;
           blk.fy = -shedVy * 0.5;
-          continue;
+          break;
         }
 
         // PULL/TRAP MOMENTUM TRANSFER: pulling blocker kicks out defender ONLY if blocker wins leverage!
         if (
           (blk.assignment.role === 'PULL_TRAP' || blk.assignment.role === 'PULL_LEAD') &&
           !isQbBlocker &&
-          netAdv >= 0.04 &&
-          Math.hypot(blk.vx, blk.vy) > 2.5
+          netAdv >= 0.02 &&
+          Math.hypot(blk.vx, blk.vy) > 2.2
         ) {
           const isForceOrSpill =
             def.defAssignment?.role === 'SPILL' || def.defAssignment?.role === 'FORCE_ALLEY';
+          const massKickFactor = Math.max(0.75, Math.min(1.25, blkWt / Math.max(180, defWt)));
           const kickScale = Math.max(
             0.30,
-            Math.min(0.85, (0.58 + netAdv * 0.40) * (isForceOrSpill ? 0.78 : 1.0))
+            Math.min(0.88, (0.55 + netAdv * 0.38) * massKickFactor * (isForceOrSpill ? 0.76 : 1.0))
           );
-          const targetDefVx = blk.vx * 0.58 * kickScale + nx * 1.25 * kickScale;
-          const targetDefVy = blk.vy * 0.58 * kickScale + ny * 1.25 * kickScale;
+          const targetDefVx = blk.vx * 0.56 * kickScale + nx * 1.25 * kickScale;
+          const targetDefVy = blk.vy * 0.56 * kickScale + ny * 1.25 * kickScale;
           def.vx = targetDefVx;
           def.vy = targetDefVy;
-          blk.vx *= 0.58;
-          blk.vy *= 0.58;
-          def.leverageScore = +(-0.48 * kickScale).toFixed(2);
-          blk.leverageScore = +(0.48 * kickScale).toFixed(2);
+          blk.vx *= 0.60;
+          blk.vy *= 0.60;
+          def.leverageScore = +(-0.46 * kickScale).toFixed(2);
+          blk.leverageScore = +(0.46 * kickScale).toFixed(2);
           continue;
         }
 
         if (isPassBlock) {
           // -------------------------------------------------------------------
-          // PASS PROTECTION POCKET ANCHOR VS BULL-RUSH COMPRESSION
-          // Never drive pass rushers +1.5y downfield illegally; anchor or give pocket ground!
-          // Direct pad-collision momentum transfer applies while blk.engagedWithId !== null.
+          // PASS PROTECTION PROGRESSIVE POCKET HORSESHOE & BULL-RUSH COMPRESSION
+          // Unclamped from rigid -3.2y wall: OTs ride speed rushers past QB depth (-4.8..-6.0y),
+          // while losing blocks physically yield toward QB (restoring BDB 1.5y clean-vs-pressured gap!)
           // -------------------------------------------------------------------
           const qbRef = qb || offAgents[0];
           const toQbX = qbRef.x - def.x;
           const toQbY = qbRef.y - def.y;
           const toQbLen = Math.max(0.5, Math.hypot(toQbX, toQbY));
           const qx = toQbX / toQbLen;
-          const qy = toQbY / toQbLen; // Negative (-Y), pointing into pocket
+          const qy = toQbY / toQbLen;
           const washSign = def.x >= qbRef.x ? 1 : -1;
 
           const posUp = blk.pos.toUpperCase();
-          const anchorY =
-            blk.startY +
-            (blk.assignment.gapOrSet === 'JUMP_SET'
-              ? -0.95
-              : ['LT', 'RT', 'T', 'OT'].includes(posUp)
-              ? -3.2
-              : -2.35);
-          const depthRem = Math.max(0, blk.y - anchorY);
+          const isTackleBlk = ['LT', 'RT', 'T', 'OT'].includes(posUp);
+          const isEdgeMatchup = isTackleBlk || isEdgeDef;
+          const massDefFactor = Math.max(0.78, Math.min(1.26, defWt / Math.max(220, blkWt)));
 
-          if (netAdv >= 0) {
-            const kickSinkY =
-              depthRem > 0.15
-                ? -Math.min(1.65, 0.55 + depthRem * 0.55)
-                : -0.35 * (1.0 - netAdv * 0.55);
-            const washVx = washSign * (0.45 + 0.65 * netAdv);
-            def.vx = def.vx * 0.25 + washVx;
-            def.vy = def.vy * 0.25 + kickSinkY;
-            blk.vx = def.vx * 0.90;
-            blk.vy = def.vy * 0.90;
-          } else {
-            const bullSpeed = Math.max(
-              depthRem > 0.20 ? 0.95 : 0.65,
-              0.85 + 1.55 * Math.abs(netAdv)
-            );
-            def.vx = def.vx * 0.25 + qx * bullSpeed;
-            def.vy = def.vy * 0.25 + qy * bullSpeed;
-            blk.vx = def.vx * 0.92;
-            blk.vy = def.vy * 0.92;
-          }
+          const targetArcY =
+            blk.assignment.gapOrSet === 'JUMP_SET'
+              ? blk.startY - 1.35
+              : isEdgeMatchup
+              ? Math.min(blk.startY - 5.2, qbRef.y - 1.15)
+              : Math.min(blk.startY - 3.6, qbRef.y + 1.55);
+          const depthRem = Math.max(0, blk.y - targetArcY);
 
-          // Keep physical chest-to-chest standoff between blocker and rusher
-          const targetStandoff = 0.72;
+          // Continuous pocket-arc vs bull-collapse blend (zero discontinuous sign-flip at netAdv=0!):
+          // Clean/neutral reps wash rushers to the natural 5.55y tackle-box rim (matching BDB T |dx| & EDGE width),
+          // while Edge rushers bend back around the apex and losing blocks collapse progressively toward QB!
+          const collapseFrac = isEdgeMatchup
+            ? Math.max(0, Math.min(1, (-netAdv - 0.14) / 0.48))
+            : Math.max(0, Math.min(1, (-netAdv - 0.19) / 0.52));
+          const arcSinkY = isEdgeMatchup
+            ? depthRem > 0.25
+              ? -Math.min(2.35, 1.15 + depthRem * 0.42)
+              : -0.62 * (1.0 - Math.max(0, netAdv) * 0.40)
+            : depthRem > 0.25
+            ? -Math.min(1.45, 0.55 + depthRem * 0.34)
+            : -0.30 * (1.0 - Math.max(0, netAdv) * 0.45);
+          const qbLatDist = Math.abs(def.x - qbRef.x);
+          const rimFade = isEdgeMatchup
+            ? Math.max(0.0, Math.min(1.0, (5.55 - qbLatDist) / 1.45))
+            : Math.max(0.20, Math.min(1.0, (3.4 - qbLatDist) / 1.5));
+          const cornerBendVx =
+            isEdgeMatchup && qbLatDist > 5.20 && def.y < qbRef.y + 2.4
+              ? -washSign * 0.24 * Math.max(0.15, 0.55 - netAdv)
+              : 0;
+          const washVx = isEdgeMatchup
+            ? washSign * (0.78 + 0.58 * Math.max(-0.2, netAdv)) * rimFade + cornerBendVx
+            : washSign * (0.36 + 0.40 * Math.max(-0.2, netAdv)) * rimFade;
+
+          const bullSpeed =
+            (isEdgeMatchup ? 1.55 + 1.55 * collapseFrac : 0.95 + 1.25 * collapseFrac) *
+            (isEdgeMatchup ? 1.0 : massDefFactor);
+          const bendX = isEdgeMatchup && def.y > qbRef.y + 1.2 ? washSign * 0.45 : 0;
+          const bullVx = qx * bullSpeed + bendX;
+          const bullVy = qy * bullSpeed;
+
+          const tgtDefVx = washVx * (1 - collapseFrac) + bullVx * collapseFrac;
+          const tgtDefVy = arcSinkY * (1 - collapseFrac) + bullVy * collapseFrac;
+          def.vx = def.vx * 0.28 + tgtDefVx;
+          def.vy = def.vy * 0.28 + tgtDefVy;
+          blk.vx = def.vx * 0.90;
+          blk.vy = def.vy * 0.92;
+
+          // Realistic engaged chest-to-chest standoff (0.64y standard, allowing 0.50y dip/rip hip-clearance)
+          const targetStandoff = 0.64;
           if (dist < targetStandoff) {
-            const corr = (targetStandoff - dist) * 0.4;
+            const corr = (targetStandoff - dist) * 0.38;
             blk.x -= nx * corr;
             blk.y -= ny * corr;
             def.x += nx * corr;
@@ -3488,20 +3755,38 @@ export class All22KinematicEngine {
           def.fy = -blk.fy;
         } else {
           // -------------------------------------------------------------------
-          // RUN BLOCKING DRIVE & LATERAL ZONE SEAL TORQUE
+          // RUN BLOCKING MASS-SCALED DRIVE, DL PENETRATION & SIGNED ZONE REACH
+          // BDB 2027: pre-contact DL fire delivers authentic backfield penetration;
+          // once OL latches, winning/double blocks create vertical & lateral running lanes!
           // -------------------------------------------------------------------
-          const pushRate = (isComboDouble ? 1.56 : 1.48) * netAdv;
+          const massOffShare = blkWt / Math.max(350, blkWt + defWt);
+          const massPushScale = 0.74 + massOffShare * 0.54;
+          const stalemateOffset = isComboDouble ? 0.16 : 0.00;
+          const pushRate = (isComboDouble ? 1.48 : 1.28) * (netAdv + stalemateOffset) * massPushScale;
           let reachTorqueX = 0;
           if (blk.assignment.role === 'GAP_ZONE') {
             const gapCoord = GAP_X_COORDS[blk.assignment.gapOrSet] || GAP_X_COORDS.B_RIGHT;
             const reachDir = Math.sign(gapCoord.dx - blk.startX) || 1;
-            reachTorqueX = reachDir * 0.85 * Math.max(0.10, 0.55 + netAdv);
+            // Signed reach torque: winning OL stretches DL laterally (+1.85 yd/s); beaten OL concedes cross-face penetration!
+            reachTorqueX = reachDir * Math.max(-0.50, Math.min(1.85, 0.65 + 1.45 * netAdv));
+          } else if (blk.assignment.role === 'COMBO_CLIMB' || blk.assignment.role === 'MAN_BLOCK') {
+            const levDir =
+              blk.assignment.leverage === 'OUTSIDE_IN'
+                ? -1
+                : blk.assignment.leverage === 'INSIDE_OUT'
+                ? 1
+                : 0;
+            if (levDir !== 0 && netAdv > 0.0) {
+              reachTorqueX = levDir * Math.min(0.75, (netAdv + 0.10) * 0.75);
+            }
           }
 
-          def.vx = def.vx * 0.25 + nx * pushRate + reachTorqueX;
-          def.vy = def.vy * 0.25 + ny * pushRate;
-          blk.vx = blk.vx * 0.25 + nx * Math.max(-1.0, pushRate * 0.80) + reachTorqueX;
-          blk.vy = blk.vy * 0.25 + ny * Math.max(-1.0, pushRate * 0.80);
+          // Preserve DL initial penetration impulse on early contact (<0.85s) before OL leverage arrests & drives upfield
+          const momKeep = timeSec < 0.85 ? 0.56 : 0.36;
+          def.vx = def.vx * momKeep + nx * pushRate + reachTorqueX;
+          def.vy = def.vy * momKeep + ny * pushRate;
+          blk.vx = blk.vx * 0.36 + nx * Math.max(-1.25, pushRate * 0.88) + reachTorqueX * 0.92;
+          blk.vy = blk.vy * 0.36 + ny * Math.max(-1.25, pushRate * 0.88);
 
           blk.fx = nx * (0.8 + netAdv);
           blk.fy = ny * (0.8 + netAdv);
@@ -3511,10 +3796,13 @@ export class All22KinematicEngine {
       }
     }
 
-    // Reset engagedDuration for defenders who are no longer engaged with any blocker
+    // Reset engagedDuration & decay rushProgress for defenders who are no longer engaged with any blocker
     for (const d of defAgents) {
       if (!d.engagedWithId) {
         d.engagedDuration = 0;
+        if (d.rushProgress && d.rushProgress > 0) {
+          d.rushProgress = Math.max(0, d.rushProgress - this.dt * 0.65);
+        }
       }
     }
 
@@ -4292,7 +4580,7 @@ export class All22KinematicEngine {
       for (const d of defAgents) {
         const dist = Math.hypot(d.x - ballCarrier.x, d.y - ballCarrier.y);
         // Engaged defenders held/sealed by blockers cannot arm-tackle through a blocker's back
-        if (d.engagedWithId && d.leverageScore < 0.22 && dist > 0.74) {
+        if (d.engagedWithId && d.leverageScore < 0.22 && dist > 0.66) {
           continue;
         }
         const baseReach = isPostCatchCarrier ? 1.38 : 1.21;
@@ -4578,7 +4866,7 @@ export class All22KinematicEngine {
       // 1. Check for Physical Sack on QB before throw
       for (const d of defAgents) {
         const dist = Math.hypot(d.x - qb.x, d.y - qb.y);
-        if (dist < 0.88 && (!d.engagedWithId || d.leverageScore >= 0.22 || dist < 0.68)) {
+        if (dist < 0.88 && (!d.engagedWithId || (d.leverageScore >= 0.34 && dist < 0.72) || dist < 0.62)) {
           ballState.state = 'DEAD';
           return {
             terminated: true,
@@ -4686,7 +4974,11 @@ export class All22KinematicEngine {
         for (const d of defAgents) {
           if (d.y < 2.5) {
             const dist = Math.hypot(d.x - qb.x, d.y - qb.y);
-            if (dist < closestRusherDist) closestRusherDist = dist;
+            // Engaged defenders pressure the pocket via pocketIntegrity/pressuredAtRelease,
+            // but cannot phantom-sack QB from 1.15y away through an OL's torso!
+            const engShield = !d.engagedWithId ? 0.0 : d.leverageScore >= 0.42 ? 0.45 : 0.88;
+            const effDist = dist + engShield;
+            if (effDist < closestRusherDist) closestRusherDist = effDist;
           }
         }
 
@@ -5073,8 +5365,12 @@ export class All22KinematicEngine {
             if (role === 'MAN_COV' && d.defAssignment?.manTargetId !== 'QB') continue;
             if (d.y < 3.0) {
               const dist = Math.hypot(d.x - qb.x, d.y - qb.y);
-              // Calibrated QB pressure halo matching ~30.7-32.3% NFL total & ~38.5-40.6% blitz pressure rates
-              if (dist < 1.55 || ((!d.engagedWithId || d.leverageScore >= 0.34) && dist < 2.12)) {
+              // Calibrated QB pressure halo: includes engaged bull-rush pocket compression (<1.98y when winning leverage)
+              if (
+                dist < 1.65 ||
+                (d.engagedWithId && d.leverageScore >= 0.12 && dist < 1.98) ||
+                ((!d.engagedWithId || d.leverageScore >= 0.28) && dist < 2.25)
+              ) {
                 pressuredAtThrow = true;
                 break;
               }
@@ -5164,28 +5460,43 @@ export class All22KinematicEngine {
     defAgents: SimAgent[],
     prevEngagedMap?: Map<string, string | null>
   ): SimAgent | null {
+    const coverageRoles = [
+      'HOOK_CURL',
+      'CURL_FLAT',
+      'DEEP_ZONE',
+      'DEEP_THIRD',
+      'DEEP_HALF',
+      'QUARTERS_MATCH',
+      'ROBBER',
+    ];
+    const isActiveRusher = (d: SimAgent) => {
+      const role = d.defAssignment?.role;
+      if (role && coverageRoles.includes(role)) return false;
+      if (role === 'MAN_COV' && d.defAssignment?.manTargetId !== 'QB') return false;
+      return d.y < 3.4 && d.y > -7.8;
+    };
+
     if (off.assignment.primaryTargetId) {
       const explicit = defAgents.find((d) => d.id === off.assignment.primaryTargetId);
-      if (explicit && Math.abs(explicit.x - off.x) <= 3.5) {
+      if (explicit && Math.abs(explicit.x - off.x) <= 3.6) {
         if (off.assignment.role === 'PASS_SET') {
           const eng = prevEngagedMap ? prevEngagedMap.get(explicit.id) : explicit.engagedWithId;
           const alreadyBlockedByTeammate = Boolean(eng && eng !== off.id);
+          // Awareness-driven Stunt/Twist Pass-Off: if explicit target crossed out of our gap (>1.85y away)
+          // and an unblocked looper enters our lane, high-awareness OL (>=83) passes off cleanly!
+          const passOffAwrReach = off.ratings.awareness >= 83 ? 2.6 : 1.75;
+          const explicitCrossedOut = Math.abs(explicit.x - off.startX) > 1.95;
           const threateningFreeRusher = defAgents.find((d) => {
-            if (d.id === explicit.id) return false;
-            const role = d.defAssignment?.role;
-            if (
-              role &&
-              ['HOOK_CURL', 'CURL_FLAT', 'DEEP_ZONE', 'DEEP_THIRD', 'DEEP_HALF', 'QUARTERS_MATCH', 'ROBBER'].includes(role)
-            ) {
-              return false;
-            }
-            if (role === 'MAN_COV' && d.defAssignment?.manTargetId !== 'QB') return false;
+            if (d.id === explicit.id || !isActiveRusher(d)) return false;
             const dEng = prevEngagedMap ? prevEngagedMap.get(d.id) : d.engagedWithId;
             if (dEng && dEng !== off.id) return false;
-            return Math.abs(d.x - off.x) <= 2.35 && d.y <= 3.5 && d.y > -7.5;
+            return Math.abs(d.x - off.x) <= passOffAwrReach && d.y <= 3.5 && d.y > -7.5;
           });
-          if (!alreadyBlockedByTeammate || !threateningFreeRusher) {
+          if ((!alreadyBlockedByTeammate && !explicitCrossedOut) || !threateningFreeRusher) {
             return explicit;
+          }
+          if (threateningFreeRusher) {
+            return threateningFreeRusher;
           }
         } else {
           return explicit;
@@ -5200,33 +5511,25 @@ export class All22KinematicEngine {
       const isRG = off.pos === 'RG' || (off.startX <= 2.4 && off.startX > 0.8);
       const isC = off.pos === 'C' || Math.abs(off.startX) <= 0.8;
 
-      const coverageRoles = [
-        'HOOK_CURL',
-        'CURL_FLAT',
-        'DEEP_ZONE',
-        'DEEP_THIRD',
-        'DEEP_HALF',
-        'QUARTERS_MATCH',
-        'ROBBER',
-      ];
-
-      const activeRushers = defAgents.filter((d) => {
-        if (d.defAssignment && coverageRoles.includes(d.defAssignment.role)) return false;
-        if (d.defAssignment?.role === 'MAN_COV' && d.defAssignment?.manTargetId !== 'QB') return false;
-        return d.y < 3.2 && d.y > -7.5;
-      });
+      const activeRushers = defAgents.filter(isActiveRusher);
 
       const isFreeOrMine = (d: SimAgent) => {
         const eng = prevEngagedMap ? prevEngagedMap.get(d.id) : d.engagedWithId;
         return !eng || eng === off.id;
       };
 
+      // Dynamic Half-Slide Protection Detection: slide Center + Guard toward interior side with heavier threat density
+      const leftIntCount = activeRushers.filter((d) => d.x >= -3.2 && d.x < 0.0).length;
+      const rightIntCount = activeRushers.filter((d) => d.x > 0.0 && d.x <= 3.2).length;
+      const slideSign = rightIntCount > leftIntCount ? 1 : -1;
+
       if (isLT || isRT) {
         const flankRushers = activeRushers.filter((d) =>
           isLT
-            ? d.x <= off.startX + 0.6 && d.x >= -8.5
-            : d.x >= off.startX - 0.6 && d.x <= 8.5
+            ? d.x <= off.startX + 0.9 && d.x >= -8.8
+            : d.x >= off.startX - 0.9 && d.x <= 8.8
         );
+        // Prioritize widest unblocked edge threat first, or closest looper crossing into our C/B gap
         flankRushers.sort((a, b) => Math.abs(b.x) - Math.abs(a.x));
         const unblockedFlank = flankRushers.find(isFreeOrMine);
         if (unblockedFlank) return unblockedFlank;
@@ -5234,27 +5537,33 @@ export class All22KinematicEngine {
       }
 
       if (isLG) {
-        const leftInterior = activeRushers.filter((d) => d.x >= -3.2 && d.x <= -0.3);
+        const leftInterior = activeRushers.filter((d) => d.x >= -3.4 && d.x <= 0.15);
+        leftInterior.sort((a, b) => Math.hypot(a.x - off.x, a.y - off.y) - Math.hypot(b.x - off.x, b.y - off.y));
         const unblocked = leftInterior.find(isFreeOrMine);
         if (unblocked) return unblocked;
         if (leftInterior.length > 0) return leftInterior[0];
       }
 
       if (isRG) {
-        const rightInterior = activeRushers.filter((d) => d.x >= 0.3 && d.x <= 3.2);
+        const rightInterior = activeRushers.filter((d) => d.x >= -0.15 && d.x <= 3.4);
+        rightInterior.sort((a, b) => Math.hypot(a.x - off.x, a.y - off.y) - Math.hypot(b.x - off.x, b.y - off.y));
         const unblocked = rightInterior.find(isFreeOrMine);
         if (unblocked) return unblocked;
         if (rightInterior.length > 0) return rightInterior[0];
       }
 
       if (isC) {
-        const aGapRushers = activeRushers.filter((d) => Math.abs(d.x) <= 1.5);
+        const aGapRushers = activeRushers.filter((d) => Math.abs(d.x) <= 1.65);
+        aGapRushers.sort((a, b) => Math.hypot(a.x - off.x, a.y - off.y) - Math.hypot(b.x - off.x, b.y - off.y));
         const unblocked = aGapRushers.find(isFreeOrMine);
         if (unblocked) return unblocked;
-        const anyInterior = activeRushers.filter((d) => Math.abs(d.x) <= 2.6);
-        if (anyInterior.length > 0) {
-          anyInterior.sort((a, b) => Math.abs(a.x) - Math.abs(b.x));
-          return anyInterior[0];
+        // Slide to help double-team the heavier interior side (3T / mugged A-gap)
+        const slideHelp = activeRushers.filter((d) =>
+          slideSign > 0 ? d.x >= -0.5 && d.x <= 2.9 : d.x <= 0.5 && d.x >= -2.9
+        );
+        if (slideHelp.length > 0) {
+          slideHelp.sort((a, b) => Math.abs(a.x) - Math.abs(b.x));
+          return slideHelp[0];
         }
       }
 
@@ -5353,8 +5662,12 @@ export class All22KinematicEngine {
     const dist = Math.hypot(dx, dy);
 
     let snapScale = 1.0;
-    if (timeSec < 0.50) {
+    if (timeSec < 0.55) {
       const isStaticOff = agent.side === 'OFF' && !agent.preSnapMotion?.enabled;
+      const posUp = agent.pos.toUpperCase();
+      const isOlPos = ['LT', 'LG', 'C', 'RG', 'RT', 'OT', 'OG', 'OL', 'T', 'G'].includes(posUp);
+      const isEdgeDl = ['DE', 'LDE', 'RDE', 'EDGE', 'EDGE1', 'EDGE2', 'LOLB', 'ROLB'].includes(posUp);
+      const isInteriorDl = ['DT', 'NT', 'DT1', 'DT2', '3T', '0T', '4I'].includes(posUp);
       const isDefRusher =
         agent.side === 'DEF' &&
         Boolean(
@@ -5363,9 +5676,24 @@ export class All22KinematicEngine {
               agent.defAssignment.role
             )
         );
-      const reactLatency = isStaticOff ? 0.18 : isDefRusher ? 0.18 : agent.side === 'DEF' ? 0.20 : 0.0;
-      if (reactLatency > 0 && timeSec < reactLatency + 0.16) {
-        snapScale = Math.max(0.12, Math.min(1.0, (timeSec - reactLatency + 0.08) / 0.24));
+      // BDB 2027 snap-count asymmetry: OL initiates on snap count (~0.08-0.10s), EDGE reacts fast (~0.10s), DT (~0.13s)
+      const reactLatency = isStaticOff
+        ? isOlPos
+          ? agent.assignment.role === 'PASS_SET'
+            ? 0.10
+            : 0.08
+          : 0.14
+        : isDefRusher
+        ? isInteriorDl
+          ? 0.13
+          : isEdgeDl
+          ? 0.10
+          : 0.20
+        : agent.side === 'DEF'
+        ? 0.20
+        : 0.0;
+      if (reactLatency > 0 && timeSec < reactLatency + 0.18) {
+        snapScale = Math.max(0.18, Math.min(1.0, (timeSec - reactLatency + 0.08) / 0.22));
       }
     }
     const effMaxSpeed = maxSpeed * snapScale;
@@ -5595,11 +5923,15 @@ export class All22KinematicEngine {
         if (d.defAssignment && coverageRoles.includes(d.defAssignment.role)) continue;
         if (d.defAssignment?.role === 'MAN_COV' && d.y > 1.2) continue;
         if (d.y < 3.5) {
-          const dx = (d.x - qb.x) / 1.35;
+          const dx = (d.x - qb.x) / 1.15;
           const dy = d.y - qb.y;
           const dist = Math.hypot(dx, dy);
-          const isHeld = d.engagedWithId && d.leverageScore < 0.34;
-          const effectiveDist = isHeld ? dist + 2.45 : dist;
+          // Smooth continuous engaged-blocker pocket shield (no discontinuous jump at leverageScore=0.38!):
+          // Cleanly anchored OL holds buffer ~1.62y; losing bull-rush shrinks buffer continuously down to 0.32y!
+          const heldBuffer = d.engagedWithId
+            ? Math.max(0.32, 1.62 - Math.max(0, d.leverageScore - 0.10) * 2.15)
+            : 0.0;
+          const effectiveDist = dist + heldBuffer;
           if (effectiveDist < minRushDist) minRushDist = effectiveDist;
         }
       }

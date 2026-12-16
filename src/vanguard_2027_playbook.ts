@@ -1197,10 +1197,17 @@ export function buildModern2027Defense(call: ModernDefFrontId): SimAgent[] {
   switch (call) {
     case 'NICKEL_UNDER_C1':
       return [
-        def('LDE', 'DE', -4.2, 0.6, 'CONTAIN_EDGE', -3.5, -5.0),
-        def('3T', 'DT', -1.8, 0.5, 'RUSH_GAP', -1.5, -4.0, undefined, { speed: 76, power: 90, finesse: 84 }),
-        def('NT', 'NT', 1.0, 0.5, 'RUSH_GAP', 1.0, -4.0, undefined, { speed: 72, power: 92, finesse: 76 }),
-        def('RDE', 'EDGE', 4.8, 0.6, 'CONTAIN_EDGE', 4.0, -5.0),
+        def('LDE', 'DE', -4.2, 1.0, 'CONTAIN_EDGE', -3.5, -5.0),
+        def('3T', 'DT', -1.8, 0.95, 'RUSH_GAP', -1.5, -4.0, undefined, { speed: 76, power: 90, finesse: 84 }),
+        def('NT', 'NT', 1.0, 0.95, 'RUSH_GAP', 1.0, -4.0, undefined, { speed: 72, power: 92, finesse: 76 }),
+        (() => {
+          const rde = def('RDE', 'EDGE', 4.8, 1.0, 'CONTAIN_EDGE', 4.0, -5.0);
+          rde.defAssignment!.probabilityWeights = [
+            { role: 'CONTAIN_EDGE', targetX: 4.0, targetY: -5.0, weight: 0.68, disguiseLabel: 'EDGE_SPEED_ARC' },
+            { role: 'CONTAIN_EDGE', targetX: 4.8, targetY: -4.5, stuntCrossTargetX: 1.6, weight: 0.32, disguiseLabel: 'TE_TWIST_LOOPER' },
+          ];
+          return rde;
+        })(),
         def('WILL', 'WILL', -0.5, 4.2, 'MAN_COV', -0.5, 1.5, 'RB'),
         def('MIKE', 'MIKE', 2.5, 4.2, 'READ_RUN_PASS', 2.0, 1.5),
         def('NCB', 'NI', -6.8, 3.8, 'MAN_COV', -6.5, 0.0, 'SL', { speed: 91, accel: 90, power: 70 }),
@@ -1212,10 +1219,24 @@ export function buildModern2027Defense(call: ModernDefFrontId): SimAgent[] {
 
     case 'NICKEL_SIM_C2':
       return [
-        def('LDE', 'DE', -4.2, 0.6, 'HOOK_CURL', -8.0, 4.5, undefined, { speed: 80, power: 85 }),
-        def('NT', 'NT', -0.8, 0.5, 'RUSH_GAP', -0.5, -4.0, undefined, { speed: 72, power: 92, finesse: 76 }),
-        def('3T', 'DT', 2.1, 0.5, 'RUSH_GAP', 1.8, -4.0, undefined, { speed: 76, power: 90, finesse: 84 }),
-        def('RDE', 'EDGE', 4.8, 0.6, 'CONTAIN_EDGE', 4.0, -5.0, undefined, { speed: 86, power: 85, finesse: 88 }),
+        def('LDE', 'DE', -4.2, 1.0, 'HOOK_CURL', -8.0, 4.5, undefined, { speed: 80, power: 85 }),
+        def('NT', 'NT', -0.8, 0.95, 'RUSH_GAP', -0.5, -4.0, undefined, { speed: 72, power: 92, finesse: 76 }),
+        (() => {
+          const dt3 = def('3T', 'DT', 2.1, 0.95, 'RUSH_GAP', 1.8, -4.0, undefined, { speed: 76, power: 90, finesse: 84 });
+          dt3.defAssignment!.probabilityWeights = [
+            { role: 'RUSH_GAP', targetX: 1.8, targetY: -4.0, weight: 0.65, disguiseLabel: 'B_GAP_PENETRATE' },
+            { role: 'RUSH_GAP', targetX: 3.6, targetY: -3.5, stuntCrossTargetX: 3.6, weight: 0.35, disguiseLabel: 'TE_STUNT_CRASHER' },
+          ];
+          return dt3;
+        })(),
+        (() => {
+          const rde = def('RDE', 'EDGE', 4.8, 1.0, 'CONTAIN_EDGE', 4.0, -5.0, undefined, { speed: 86, power: 85, finesse: 88 });
+          rde.defAssignment!.probabilityWeights = [
+            { role: 'CONTAIN_EDGE', targetX: 4.0, targetY: -5.0, weight: 0.65, disguiseLabel: 'WIDE_ARC_RUSH' },
+            { role: 'CONTAIN_EDGE', targetX: 4.8, targetY: -4.5, stuntCrossTargetX: 1.7, weight: 0.35, disguiseLabel: 'TE_STUNT_LOOPER' },
+          ];
+          return rde;
+        })(),
         def('NCB', 'NI', -6.8, 3.2, 'BLITZ_EDGE', -3.5, -4.5, undefined, { speed: 91, accel: 92, power: 70 }),
         def('WILL', 'WILL', -2.5, 4.2, 'HOOK_CURL', 8.0, 4.5),
         def('MIKE', 'MIKE', 0.0, 4.2, 'HOOK_CURL', 0.0, 10.0, undefined, { speed: 87, power: 84, awareness: 90 }),
@@ -1227,11 +1248,11 @@ export function buildModern2027Defense(call: ModernDefFrontId): SimAgent[] {
 
     case 'BASE_34_BEAR_C4':
       return [
-        def('LOLB', 'EDGE', -5.0, 0.6, 'CONTAIN_EDGE', -4.2, -5.0, undefined, { speed: 85, power: 84, finesse: 88 }),
-        def('4i_L', 'DE', -2.2, 0.5, 'RUSH_GAP', -1.9, -4.0, undefined, { speed: 75, power: 90, finesse: 82 }),
-        def('0T_NT', 'NT', 0.0, 0.5, 'RUSH_GAP', 0.0, -4.0, undefined, { speed: 70, power: 94, finesse: 74 }),
-        def('4i_R', 'DE', 2.2, 0.5, 'RUSH_GAP', 1.9, -4.0, undefined, { speed: 75, power: 90, finesse: 82 }),
-        def('ROLB', 'EDGE', 5.4, 0.6, 'CONTAIN_EDGE', 4.5, -5.0, undefined, { speed: 86, power: 84, finesse: 88 }),
+        def('LOLB', 'EDGE', -5.0, 1.0, 'CONTAIN_EDGE', -4.2, -5.0, undefined, { speed: 85, power: 84, finesse: 88 }),
+        def('4i_L', 'DE', -2.2, 0.95, 'RUSH_GAP', -1.9, -4.0, undefined, { speed: 75, power: 90, finesse: 82 }),
+        def('0T_NT', 'NT', 0.0, 0.95, 'RUSH_GAP', 0.0, -4.0, undefined, { speed: 70, power: 94, finesse: 74 }),
+        def('4i_R', 'DE', 2.2, 0.95, 'RUSH_GAP', 1.9, -4.0, undefined, { speed: 75, power: 90, finesse: 82 }),
+        def('ROLB', 'EDGE', 5.4, 1.0, 'CONTAIN_EDGE', 4.5, -5.0, undefined, { speed: 86, power: 84, finesse: 88 }),
         def('WILL', 'ILB', -1.2, 4.5, 'READ_RUN_PASS', -6.5, 4.0),
         def('MIKE', 'ILB', 1.2, 4.5, 'READ_RUN_PASS', 6.5, 4.0),
         def('CB1', 'CB', -14.0, 7.0, 'QUARTERS_MATCH', -18.5, 15.0, undefined, { speed: 92, power: 65 }),
@@ -1242,10 +1263,10 @@ export function buildModern2027Defense(call: ModernDefFrontId): SimAgent[] {
 
     case 'BASE_43_OVER_C1':
       return [
-        def('RDE', 'DE', -4.2, 0.6, 'CONTAIN_EDGE', -3.5, -5.0),
-        def('NT', 'NT', -1.0, 0.5, 'RUSH_GAP', -0.6, -4.0, undefined, { speed: 72, power: 93, finesse: 76 }),
-        def('3T', 'DT', 1.8, 0.5, 'RUSH_GAP', 1.5, -4.0, undefined, { speed: 76, power: 91, finesse: 84 }),
-        def('LDE', 'DE', 4.5, 0.6, 'CONTAIN_EDGE', 4.0, -5.0),
+        def('RDE', 'DE', -4.2, 1.0, 'CONTAIN_EDGE', -3.5, -5.0),
+        def('NT', 'NT', -1.0, 0.95, 'RUSH_GAP', -0.6, -4.0, undefined, { speed: 72, power: 93, finesse: 76 }),
+        def('3T', 'DT', 1.8, 0.95, 'RUSH_GAP', 1.5, -4.0, undefined, { speed: 76, power: 91, finesse: 84 }),
+        def('LDE', 'DE', 4.5, 1.0, 'CONTAIN_EDGE', 4.0, -5.0),
         def('WILL', 'WLB', -2.5, 4.5, 'MAN_COV', -2.5, 3.8, 'SL'),
         def('MIKE', 'MLB', 0.5, 4.5, 'READ_RUN_PASS', 2.5, 3.8),
         def('SAM', 'SLB', 5.2, 1.8, 'MAN_COV', 5.0, 2.5, 'TE'),
@@ -1257,11 +1278,11 @@ export function buildModern2027Defense(call: ModernDefFrontId): SimAgent[] {
 
     case 'DIME_MUG_C0':
       return [
-        def('LDE', 'DE', -3.8, 0.6, 'RUSH_GAP', -3.0, -5.0),
-        def('NT', 'NT', 0.0, 0.5, 'RUSH_GAP', 0.0, -4.0, undefined, { speed: 74, power: 91, finesse: 80 }),
-        def('RDE', 'DE', 3.8, 0.6, 'RUSH_GAP', 3.0, -5.0),
-        def('WILL', 'WILL', -0.8, 1.1, 'BLITZ_A', -0.5, -4.5, undefined, { speed: 88, accel: 90, power: 82 }),
-        def('MIKE', 'MIKE', 0.8, 1.1, 'BLITZ_A', 0.5, -4.5, undefined, { speed: 88, accel: 90, power: 84 }),
+        def('LDE', 'DE', -3.8, 1.0, 'RUSH_GAP', -3.0, -5.0),
+        def('NT', 'NT', 0.0, 0.95, 'RUSH_GAP', 0.0, -4.0, undefined, { speed: 74, power: 91, finesse: 80 }),
+        def('RDE', 'DE', 3.8, 1.0, 'RUSH_GAP', 3.0, -5.0),
+        def('WILL', 'WILL', -0.8, 1.35, 'BLITZ_A', -0.5, -4.5, undefined, { speed: 88, accel: 90, power: 82 }),
+        def('MIKE', 'MIKE', 0.8, 1.35, 'BLITZ_A', 0.5, -4.5, undefined, { speed: 88, accel: 90, power: 84 }),
         def('NCB', 'NI', -6.8, 3.8, 'MAN_COV', -7.5, 1.5, 'SL', { speed: 91, accel: 90, power: 68 }),
         def('CB1', 'CB', -14.2, 4.2, 'MAN_COV', -14.2, 1.5, 'WR1', { speed: 93, accel: 92, power: 65 }),
         def('CB2', 'CB', 14.2, 4.2, 'MAN_COV', 14.2, 1.5, 'WR2', { speed: 92, accel: 91, power: 65 }),
@@ -1272,10 +1293,10 @@ export function buildModern2027Defense(call: ModernDefFrontId): SimAgent[] {
 
     case 'DIME_QUARTERS_MATCH':
       return [
-        def('RDE', 'DE', -4.2, 0.6, 'CONTAIN_EDGE', -3.5, -5.0),
-        def('NT', 'NT', -0.8, 0.5, 'RUSH_GAP', -0.5, -4.0, undefined, { speed: 74, power: 91 }),
-        def('3T', 'DT', 2.1, 0.5, 'RUSH_GAP', 1.8, -4.0, undefined, { speed: 77, power: 89 }),
-        def('LDE', 'EDGE', 4.8, 0.6, 'CONTAIN_EDGE', 4.0, -5.0),
+        def('RDE', 'DE', -4.2, 1.0, 'CONTAIN_EDGE', -3.5, -5.0),
+        def('NT', 'NT', -0.8, 0.95, 'RUSH_GAP', -0.5, -4.0, undefined, { speed: 74, power: 91 }),
+        def('3T', 'DT', 2.1, 0.95, 'RUSH_GAP', 1.8, -4.0, undefined, { speed: 77, power: 89 }),
+        def('LDE', 'EDGE', 4.8, 1.0, 'CONTAIN_EDGE', 4.0, -5.0),
         def('MIKE', 'MLB', 0.0, 4.2, 'HOOK_CURL', 0.0, 4.5, undefined, { speed: 88, power: 83 }),
         def('NCB', 'NI', -6.5, 4.5, 'CURL_FLAT', -16.0, 5.0, undefined, { speed: 91, power: 68 }),
         def('DIME', 'DB', 6.5, 4.5, 'CURL_FLAT', 16.0, 5.0, undefined, { speed: 90, power: 68 }),
@@ -1287,11 +1308,15 @@ export function buildModern2027Defense(call: ModernDefFrontId): SimAgent[] {
 
     case 'VIKINGS_MUG_CROSSDOG_C0':
       return [
-        def('LDE', 'DE', -3.8, 0.6, 'RUSH_GAP', -3.0, -5.0, undefined, { speed: 84, power: 88, finesse: 86 }),
-        def('NT', 'NT', 0.0, 0.5, 'RUSH_GAP', 0.0, -4.0, undefined, { speed: 76, power: 92, finesse: 80 }),
-        def('RDE', 'DE', 3.8, 0.6, 'RUSH_GAP', 3.0, -5.0, undefined, { speed: 84, power: 88, finesse: 86 }),
-        def('WILL', 'WILL', -0.7, 1.1, 'BLITZ_RUN_GAP', -0.6, -1.5, undefined, { speed: 90, accel: 92, power: 84 }),
-        def('MIKE', 'MIKE', 0.7, 1.1, 'CROSS_DOG', 0.6, -1.5, undefined, { speed: 89, accel: 91, power: 84 }),
+        def('LDE', 'DE', -3.8, 1.0, 'RUSH_GAP', -3.0, -5.0, undefined, { speed: 84, power: 88, finesse: 86 }),
+        def('NT', 'NT', 0.0, 0.95, 'RUSH_GAP', 0.0, -4.0, undefined, { speed: 76, power: 92, finesse: 80 }),
+        def('RDE', 'DE', 3.8, 1.0, 'RUSH_GAP', 3.0, -5.0, undefined, { speed: 84, power: 88, finesse: 86 }),
+        def('WILL', 'WILL', -0.7, 1.35, 'BLITZ_RUN_GAP', -0.6, -1.5, undefined, { speed: 90, accel: 92, power: 84 }),
+        (() => {
+          const mike = def('MIKE', 'MIKE', 0.7, 1.35, 'CROSS_DOG', 0.6, -1.5, undefined, { speed: 89, accel: 91, power: 84 });
+          mike.defAssignment!.stuntCrossTargetX = -0.75; // True Flores Cross-Dog A-gap looper
+          return mike;
+        })(),
         def('SS', 'SS', 5.2, 2.2, 'BLITZ_EDGE_CRASH', 3.5, -5.0, undefined, { speed: 90, accel: 90, power: 78 }),
         def('NCB', 'NI', -6.8, 3.6, 'MAN_COV', -7.5, 1.5, 'SL', { speed: 91, accel: 90, power: 68 }),
         def('CB1', 'CB', -14.2, 4.0, 'MAN_COV', -14.2, 1.5, 'WR1', { speed: 93, accel: 92, power: 65 }),
@@ -1302,11 +1327,11 @@ export function buildModern2027Defense(call: ModernDefFrontId): SimAgent[] {
 
     case 'VIKINGS_SAFETY_BLITZ_C1':
       return [
-        def('LDE', 'DE', -4.4, 0.6, 'CONTAIN_EDGE', -3.8, -5.0),
-        def('3T', 'DT', -2.1, 0.5, 'RUSH_GAP', -1.8, -4.0, undefined, { speed: 76, power: 90 }),
-        def('NT', 'NT', 0.8, 0.5, 'RUSH_GAP', 0.5, -4.0, undefined, { speed: 72, power: 92 }),
-        def('RDE', 'DE', 4.5, 0.6, 'SPILL', 3.8, -1.0),
-        def('SS', 'SS', 5.6, 1.2, 'BLITZ_EDGE_CRASH', 3.5, -5.0, undefined, { speed: 91, accel: 92, power: 80 }),
+        def('LDE', 'DE', -4.4, 1.0, 'CONTAIN_EDGE', -3.8, -5.0),
+        def('3T', 'DT', -2.1, 0.95, 'RUSH_GAP', -1.8, -4.0, undefined, { speed: 76, power: 90 }),
+        def('NT', 'NT', 0.8, 0.95, 'RUSH_GAP', 0.5, -4.0, undefined, { speed: 72, power: 92 }),
+        def('RDE', 'DE', 4.5, 1.0, 'SPILL', 3.8, -1.0),
+        def('SS', 'SS', 5.6, 1.35, 'BLITZ_EDGE_CRASH', 3.5, -5.0, undefined, { speed: 91, accel: 92, power: 80 }),
         def('WILL', 'WILL', -1.2, 4.2, 'MAN_COV', -1.5, 1.5, 'RB'),
         def('MIKE', 'MIKE', 2.2, 4.2, 'MAN_COV', 4.5, 1.5, 'TE'),
         def('NCB', 'NI', -6.8, 3.8, 'MAN_COV', -7.5, 1.5, 'SL', { speed: 91, power: 68 }),
@@ -1317,12 +1342,12 @@ export function buildModern2027Defense(call: ModernDefFrontId): SimAgent[] {
 
     case 'GOAL_LINE_62_PINCH':
       return [
-        def('DE_L', 'DE', -4.8, 0.5, 'CONTAIN_EDGE', -4.2, -3.5, undefined, { speed: 76, power: 90 }),
-        def('DT_L', 'DT', -2.8, 0.5, 'SPILL', -2.0, -1.0, undefined, { speed: 72, power: 93 }),
-        def('NT_L', 'NT', -0.9, 0.5, 'RUSH_GAP', -0.5, -2.5, undefined, { speed: 70, power: 95 }),
-        def('NT_R', 'NT', 0.9, 0.5, 'RUSH_GAP', 0.5, -2.5, undefined, { speed: 70, power: 95 }),
-        def('DT_R', 'DT', 2.8, 0.5, 'SPILL', 2.0, -1.0, undefined, { speed: 72, power: 93 }),
-        def('DE_R', 'DE', 4.8, 0.5, 'FORCE_ALLEY', 5.2, 1.2, undefined, { speed: 76, power: 90 }),
+        def('DE_L', 'DE', -4.8, 0.90, 'CONTAIN_EDGE', -4.2, -3.5, undefined, { speed: 76, power: 90 }),
+        def('DT_L', 'DT', -2.8, 0.85, 'SPILL', -2.0, -1.0, undefined, { speed: 72, power: 93 }),
+        def('NT_L', 'NT', -0.9, 0.85, 'RUSH_GAP', -0.5, -2.5, undefined, { speed: 70, power: 95 }),
+        def('NT_R', 'NT', 0.9, 0.85, 'RUSH_GAP', 0.5, -2.5, undefined, { speed: 70, power: 95 }),
+        def('DT_R', 'DT', 2.8, 0.85, 'SPILL', 2.0, -1.0, undefined, { speed: 72, power: 93 }),
+        def('DE_R', 'DE', 4.8, 0.90, 'FORCE_ALLEY', 5.2, 1.2, undefined, { speed: 76, power: 90 }),
         def('WILL', 'ILB', -3.5, 2.8, 'MAN_COV', -4.0, 1.0, 'SL', { speed: 86, power: 86 }),
         def('MIKE', 'ILB', 4.2, 2.8, 'MAN_COV', 4.5, 1.0, 'TE', { speed: 86, power: 86 }),
         def('CB1', 'CB', -13.5, 2.5, 'MAN_COV', -13.5, 1.0, 'WR1', { speed: 92, power: 65 }),
@@ -1333,10 +1358,24 @@ export function buildModern2027Defense(call: ModernDefFrontId): SimAgent[] {
     case 'NICKEL_OVER_C3':
     default:
       return [
-        def('RDE', 'DE', -4.2, 0.6, 'CONTAIN_EDGE', -3.5, -5.0),
-        def('NT', 'NT', -0.8, 0.5, 'RUSH_GAP', -0.5, -4.0, undefined, { speed: 72, power: 92, finesse: 76 }),
-        def('3T', 'DT', 2.1, 0.5, 'RUSH_GAP', 1.8, -4.0, undefined, { speed: 76, power: 90, finesse: 84 }),
-        def('LDE', 'EDGE', 4.8, 0.6, 'CONTAIN_EDGE', 4.0, -5.0),
+        def('RDE', 'DE', -4.2, 1.0, 'CONTAIN_EDGE', -3.5, -5.0),
+        def('NT', 'NT', -0.8, 0.95, 'RUSH_GAP', -0.5, -4.0, undefined, { speed: 72, power: 92, finesse: 76 }),
+        (() => {
+          const dt3 = def('3T', 'DT', 2.1, 0.95, 'RUSH_GAP', 1.8, -4.0, undefined, { speed: 76, power: 90, finesse: 84 });
+          dt3.defAssignment!.probabilityWeights = [
+            { role: 'RUSH_GAP', targetX: 1.8, targetY: -4.0, weight: 0.78, disguiseLabel: 'B_GAP_BULL' },
+            { role: 'RUSH_GAP', targetX: 3.4, targetY: -3.5, stuntCrossTargetX: 3.4, weight: 0.22, disguiseLabel: 'TE_STUNT_PICK' },
+          ];
+          return dt3;
+        })(),
+        (() => {
+          const lde = def('LDE', 'EDGE', 4.8, 1.0, 'CONTAIN_EDGE', 4.0, -5.0);
+          lde.defAssignment!.probabilityWeights = [
+            { role: 'CONTAIN_EDGE', targetX: 4.0, targetY: -5.0, weight: 0.78, disguiseLabel: 'EDGE_SPEED_ARC' },
+            { role: 'CONTAIN_EDGE', targetX: 4.8, targetY: -4.5, stuntCrossTargetX: 1.6, weight: 0.22, disguiseLabel: 'TE_STUNT_LOOP' },
+          ];
+          return lde;
+        })(),
         def('WILL', 'WILL', -2.2, 4.2, 'HOOK_CURL', -5.5, 5.2),
         def('MIKE', 'MIKE', 1.2, 4.2, 'HOOK_CURL', 5.5, 5.2),
         def('NCB', 'NI', -6.8, 4.2, 'CURL_FLAT', -12.8, 7.2, undefined, { speed: 91, power: 70 }),
@@ -1409,10 +1448,10 @@ export function buildAdaptiveCounterDefense(call: AdaptiveCounterDefFrontId): Si
     // Dedicated Anti-Mobile Counter: MIKE spies the QB (ignores PA, mirrors laterally, closes scrambles & QB runs),
     // WILL sets weakside alley force, edges keep disciplined rush contain, Cover 1 Man behind.
     return [
-      def('LDE', 'DE', -4.4, 0.6, 'CONTAIN_EDGE', -4.0, -4.5, undefined, { speed: 86, power: 86 }),
-      def('3T', 'DT', -1.8, 0.5, 'RUSH_GAP', -1.5, -4.0, undefined, { speed: 76, power: 91 }),
-      def('NT', 'NT', 1.1, 0.5, 'RUSH_GAP', 1.0, -4.0, undefined, { speed: 73, power: 93 }),
-      def('RDE', 'EDGE', 4.8, 0.6, 'CONTAIN_EDGE', 4.2, -4.5, undefined, { speed: 87, power: 85 }),
+      def('LDE', 'DE', -4.4, 1.0, 'CONTAIN_EDGE', -4.0, -4.5, undefined, { speed: 86, power: 86 }),
+      def('3T', 'DT', -1.8, 0.95, 'RUSH_GAP', -1.5, -4.0, undefined, { speed: 76, power: 91 }),
+      def('NT', 'NT', 1.1, 0.95, 'RUSH_GAP', 1.0, -4.0, undefined, { speed: 73, power: 93 }),
+      def('RDE', 'EDGE', 4.8, 1.0, 'CONTAIN_EDGE', 4.2, -4.5, undefined, { speed: 87, power: 85 }),
       def('WILL', 'WILL', -6.0, 2.4, 'FORCE_ALLEY', -6.8, 1.2, undefined, { speed: 89, accel: 91, power: 86 }),
       def('MIKE', 'MIKE', 0.0, 3.8, 'QB_SPY', 0.0, 3.8, 'QB', { speed: 90, accel: 92, power: 86, awareness: 91 }),
       def('NCB', 'NI', -7.0, 3.8, 'MAN_COV', -7.0, 1.0, 'SL', { speed: 91, accel: 91, power: 72 }),
@@ -1428,10 +1467,10 @@ export function buildAdaptiveCounterDefense(call: AdaptiveCounterDefFrontId): Si
     // Wide-9 CONTAIN_EDGE on BOTH flanks + symmetric dual FORCE_ALLEY overhangs (NCB/DIME) + central QB_SPY + Quarters.
     // Rock-paper-scissors vulnerability: lightened interior A/B gaps invite heavy inside Duo/Power & PA seams.
     return [
-      def('LDE', 'EDGE', -5.4, 0.6, 'CONTAIN_EDGE', -4.8, -4.5, undefined, { speed: 88, accel: 90, power: 85, finesse: 88 }),
-      def('3T_L', 'DT', -1.6, 0.5, 'RUSH_GAP', -1.4, -4.0, undefined, { speed: 76, power: 91, finesse: 84 }),
-      def('3T_R', 'DT', 1.6, 0.5, 'RUSH_GAP', 1.4, -4.0, undefined, { speed: 76, power: 91, finesse: 84 }),
-      def('RDE', 'EDGE', 5.4, 0.6, 'CONTAIN_EDGE', 4.8, -4.5, undefined, { speed: 88, accel: 90, power: 85, finesse: 88 }),
+      def('LDE', 'EDGE', -5.4, 1.0, 'CONTAIN_EDGE', -4.8, -4.5, undefined, { speed: 88, accel: 90, power: 85, finesse: 88 }),
+      def('3T_L', 'DT', -1.6, 0.95, 'RUSH_GAP', -1.4, -4.0, undefined, { speed: 76, power: 91, finesse: 84 }),
+      def('3T_R', 'DT', 1.6, 0.95, 'RUSH_GAP', 1.4, -4.0, undefined, { speed: 76, power: 91, finesse: 84 }),
+      def('RDE', 'EDGE', 5.4, 1.0, 'CONTAIN_EDGE', 4.8, -4.5, undefined, { speed: 88, accel: 90, power: 85, finesse: 88 }),
       def('MIKE', 'MIKE', 0.0, 4.0, 'QB_SPY', 0.0, 4.0, 'QB', { speed: 90, accel: 92, power: 86, awareness: 91 }),
       def('NCB', 'NI', -6.8, 3.6, 'FORCE_ALLEY', -7.4, 1.4, undefined, { speed: 91, accel: 91, power: 78, awareness: 89 }),
       def('DIME', 'DB', 6.8, 3.6, 'FORCE_ALLEY', 7.4, 1.4, undefined, { speed: 91, accel: 91, power: 78, awareness: 89 }),
@@ -1446,11 +1485,11 @@ export function buildAdaptiveCounterDefense(call: AdaptiveCounterDefFrontId): Si
     // Symmetric 5-Man Heavy Front + Wide-9 Double Contain + Central QB_SPY + Tight Cover-3 Shell:
     // Closes both interior gaps AND both chiral perimeter edges simultaneously, daring the offense to beat single-high seams/crossers!
     return [
-      def('LOLB', 'EDGE', -5.6, 0.6, 'CONTAIN_EDGE', -5.0, -4.5, undefined, { speed: 87, accel: 89, power: 86, finesse: 88 }),
-      def('4i_L', 'DE', -2.4, 0.5, 'RUSH_GAP', -2.0, -4.0, undefined, { speed: 75, power: 91, finesse: 82 }),
-      def('0T_NT', 'NT', 0.0, 0.5, 'RUSH_GAP', 0.0, -4.0, undefined, { speed: 71, power: 94, finesse: 75 }),
-      def('4i_R', 'DE', 2.4, 0.5, 'RUSH_GAP', 2.0, -4.0, undefined, { speed: 75, power: 91, finesse: 82 }),
-      def('ROLB', 'EDGE', 5.6, 0.6, 'CONTAIN_EDGE', 5.0, -4.5, undefined, { speed: 87, accel: 89, power: 86, finesse: 88 }),
+      def('LOLB', 'EDGE', -5.6, 1.0, 'CONTAIN_EDGE', -5.0, -4.5, undefined, { speed: 87, accel: 89, power: 86, finesse: 88 }),
+      def('4i_L', 'DE', -2.4, 0.95, 'RUSH_GAP', -2.0, -4.0, undefined, { speed: 75, power: 91, finesse: 82 }),
+      def('0T_NT', 'NT', 0.0, 0.95, 'RUSH_GAP', 0.0, -4.0, undefined, { speed: 71, power: 94, finesse: 75 }),
+      def('4i_R', 'DE', 2.4, 0.95, 'RUSH_GAP', 2.0, -4.0, undefined, { speed: 75, power: 91, finesse: 82 }),
+      def('ROLB', 'EDGE', 5.6, 1.0, 'CONTAIN_EDGE', 5.0, -4.5, undefined, { speed: 87, accel: 89, power: 86, finesse: 88 }),
       def('MIKE', 'ILB', 0.0, 4.0, 'QB_SPY', 0.0, 4.0, 'QB', { speed: 90, accel: 91, power: 87, awareness: 91 }),
       def('NCB', 'NI', -8.2, 4.4, 'CURL_FLAT', -12.6, 7.0, undefined, { speed: 91, accel: 91, power: 74 }),
       def('SS', 'SS', 8.2, 4.4, 'CURL_FLAT', 12.6, 7.0, undefined, { speed: 90, accel: 90, power: 80 }),
@@ -1464,10 +1503,10 @@ export function buildAdaptiveCounterDefense(call: AdaptiveCounterDefFrontId): Si
   // CB1 trails underneath in tight press-man while FS rolls over-the-top/inside (BRACKET_TOP) on WR1,
   // forcing the QB to demonstrate read versatility to beat 1-on-1 coverage elsewhere!
   return [
-    def('LDE', 'DE', -4.2, 0.6, 'CONTAIN_EDGE', -3.6, -5.0),
-    def('3T', 'DT', -1.8, 0.5, 'RUSH_GAP', -1.5, -4.0, undefined, { speed: 76, power: 90, finesse: 84 }),
-    def('NT', 'NT', 1.0, 0.5, 'RUSH_GAP', 1.0, -4.0, undefined, { speed: 72, power: 92, finesse: 76 }),
-    def('RDE', 'EDGE', 4.8, 0.6, 'CONTAIN_EDGE', 4.0, -5.0),
+    def('LDE', 'DE', -4.2, 1.0, 'CONTAIN_EDGE', -3.6, -5.0),
+    def('3T', 'DT', -1.8, 0.95, 'RUSH_GAP', -1.5, -4.0, undefined, { speed: 76, power: 90, finesse: 84 }),
+    def('NT', 'NT', 1.0, 0.95, 'RUSH_GAP', 1.0, -4.0, undefined, { speed: 72, power: 92, finesse: 76 }),
+    def('RDE', 'EDGE', 4.8, 1.0, 'CONTAIN_EDGE', 4.0, -5.0),
     def('WILL', 'WILL', -1.0, 4.2, 'MAN_COV', -1.0, 1.5, 'RB', { speed: 88, accel: 89, power: 84 }),
     def('MIKE', 'MIKE', 2.0, 4.4, 'HOOK_CURL', 2.0, 6.5, undefined, { speed: 87, accel: 88, power: 86, awareness: 89 }),
     def('NCB', 'NI', -6.8, 3.8, 'MAN_COV', -6.8, 0.5, 'SL', { speed: 91, accel: 90, power: 70 }),
